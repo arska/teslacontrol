@@ -98,7 +98,20 @@ power:
   source: http
   uri: http://emoncms.arska-teslacontrol.svc.cluster.local:8080/feed/list.json?apikey=<READ_KEY>
   jq: '(map({key: .id, value: .}) | from_entries) as $f | if (now - $f["29"].time) > 60 then error("emoncms feeds stale") else ($f["29"].value * 3 | fabs) end'
+currents:   # same entry three times, one per phase
+  - source: http
+    uri: http://emoncms.arska-teslacontrol.svc.cluster.local:8080/feed/list.json?apikey=<READ_KEY>
+    jq: '(map({key: .id, value: .}) | from_entries) as $f | if (now - $f["29"].time) > 60 then error("emoncms feeds stale") else ($f["29"].value / $f["17"].value | fabs) end'
 ```
+
+**The `currents` are what stops the car from cycling.** evcc's limit is the
+car's own current plus the spare room on the fuse. Without measured currents it
+assumes the car draws 0A unless the status is "charging"
+(`actualMaxChargeCurrent()` in `core/loadpoint.go`), and after a start Tesla
+still reports "connected" for up to 3 minutes. evcc then counted the car as
+house load, stopped it, saw room and started it again a minute later. From
+2026-11-25 to 2026-11-30, 39 of 54 stops happened with the status at
+"connected" while the car drew over 1 kW. Added on 2026-11-30.
 
 A loadpoint change in the UI takes effect after an evcc restart
 (`oc rollout restart deploy/evcc`).
@@ -116,10 +129,10 @@ circuit exists.
 
 Notes:
 
-- After an evcc restart while the car is charging, evcc briefly stops it: it
-  starts with an offered current of 0, so it counts the car's draw, which the
-  house meter already includes, a second time. One cycle later it measures the
-  real load and resumes. Seen on 2026-11-25 at 21:30.
+- After an evcc restart while the car was charging, evcc briefly stopped it: it
+  started with an offered current of 0, so it counted the car's draw, which the
+  house meter already includes, a second time. Seen on 2026-11-25 at 21:30,
+  before the charge meter reported `currents`; not retested since.
 - `interval` is one fixed ticker for evcc's whole loop (`core/site.go`), so it
   cannot be shorter while charging and longer while idle.
 - `interval: 60s` (top of `evcc.yaml`) sets how often evcc reads the meter and
