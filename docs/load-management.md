@@ -140,6 +140,26 @@ Notes:
   Vehicle API-only charger reads its status from the car.
 - Every change of charge current is a paid Fleet API command (about €0.001).
 
+## Tesla wake-ups: off, the car starts charging itself
+
+Since 2026-12-07 evcc never wakes the car: the vehicle S85d has
+`wakeupdisabled: true` (the "Disable wake-up calls" advanced option in the UI,
+feature `WakeUpDisabled`) and the loadpoint and vehicle default mode is `now`.
+The car's own scheduled charging (Tesla app) decides when to charge, and evcc
+only throttles it for the fuse while it charges. evcc's plan and price
+optimization are not used.
+
+Why: when a set-current or start command fails because the car is asleep or
+offline, evcc sends a wake-up on every cycle, with no limit and no back-off
+(`setLimit` in `core/loadpoint.go`, upstream issue evcc-io/evcc#36972). Tesla
+answers 408 both for a sleeping and an offline car, and an offline car never
+wakes. The car was offline overnight on 2026-12-04/05 and 2026-12-06/07, and
+the wake-ups cost about 12 EUR and 10 EUR in Fleet API credits, more than the
+plan saved on power.
+
+While the car sleeps, evcc still logs `set charge current limit 16A: asleep`
+once per cycle: the command is retried every minute, without a wake-up.
+
 ## Checking it works
 
 1. evcc UI → the loadpoint shows the circuit, and the evcc log shows
