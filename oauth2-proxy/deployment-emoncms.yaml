@@ -27,6 +27,8 @@ spec:
             - --skip-auth-route=GET=^/input/
             - --skip-auth-route=POST=^/input/
             - --skip-auth-route=GET=^/feed/
+            # Home Assistant reads the instance ID here; emoncms still requires an API key
+            - --skip-auth-route=GET=^/user/getuuid\.json(\?|$)
           ports:
             - containerPort: 4180
               name: http
