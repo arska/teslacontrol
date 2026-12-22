@@ -22,6 +22,10 @@ Tesla is unreachable.
 After a stop for lack of room the guard waits 15 minutes, because the car
 refuses to charge after a few stops in one session.
 
+If emoncms loses the request, charging pauses until evcc notices and asks again.
+The guard assumes the car draws the same current on all 3 phases, like the S85d.
+A car charging on one phase needs a per-phase calculation first.
+
 ## Install on the Pi
 
 ```bash
