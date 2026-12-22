@@ -68,6 +68,13 @@ class GuardTest(unittest.TestCase):
         h.run(60, load=5)
         self.assertEqual(h.offer, 16)
 
+    def test_a_dip_restarts_the_steady_minute(self):
+        g = Guard()
+        g.step(0, [28, 0, 0], 0, 16)  # 6 A
+        g.step(20, [11, 6, 6], 6, 16)  # room for 16 A, the minute starts
+        g.step(30, [37, 6, 6], 6, 16)  # and is over again
+        self.assertEqual(g.step(80, [11, 6, 6], 6, 16), 6)
+
     def test_dead_meter_drops_to_minimum_then_stops(self):
         h = House()
         h.run(120, load=5)

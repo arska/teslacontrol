@@ -47,6 +47,7 @@ class Guard:
 
         room = int(FUSE - max(phases) + car) if phases is not None else 0
         if room < MIN:
+            self.high_since = None
             if not self.offer:
                 return 0
             if self.low_since is None:

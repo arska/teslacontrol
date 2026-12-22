@@ -26,6 +26,13 @@ If emoncms loses the request, charging pauses until evcc notices and asks again.
 The guard assumes the car draws the same current on all 3 phases, like the S85d.
 A car charging on one phase needs a per-phase calculation first.
 
+**"Off" does not work yet.** TWCManager's code says a Gen2 Wall Connector takes
+0 A as its minimum, so with the default stop mode the car keeps charging at 6 A
+in every "off" case above. Without Tesla's API only silence on RS485 stops it
+(`chargeStopMode` 2), and the car refuses to charge after about three such stops
+until it is plugged in again. Find out on the real charger how it stops and
+starts again before evcc is switched over.
+
 ## Install on the Pi
 
 ```bash
@@ -45,7 +52,8 @@ EMONCMS_KEY=<emoncms read & write key>
 ```
 
 TWCManager must be set to "Do not charge" outside its schedule
-(`nonScheduledAction` 2), otherwise the charge does not end when the guard dies.
+(`nonScheduledAction` 2) and must have no schedule of its own (`scheduledAmpsMax`
+0). Otherwise it charges on when evcc says off or the guard dies.
 
 ## evcc
 
@@ -80,6 +88,9 @@ start time.
 
 ## To check on the real charger
 
+- Whether 0 A stops the car, and if not, whether silence does and the car starts
+  again afterwards. A car plugged in during silence should not start at all,
+  which would let "smart" wait without using up a stop.
 - Which state it reports with no car, and with a car while 0 A is offered.
   State 0 is sent to evcc as "no car", and evcc never starts a charge then.
 - Whether the car starts by itself after hours at 0 A.
