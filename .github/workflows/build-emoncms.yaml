@@ -14,16 +14,18 @@ env:
   REGISTRY: ghcr.io
   IMAGE_NAME: arska/emoncms
 
+permissions:
+  contents: read
+
 jobs:
+  # Runs on pull requests, so it gets no write access and no secrets
   build:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Build
         uses: docker/build-push-action@v6
@@ -35,8 +37,20 @@ jobs:
       - name: Test the upgrade from the running version
         run: emoncms/docker/smoke-test.sh emoncms:test
 
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
       - name: Log in to GHCR
-        if: github.event_name != 'pull_request'
         uses: docker/login-action@v3
         with:
           registry: ${{ env.REGISTRY }}
@@ -44,7 +58,6 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Push
-        if: github.event_name != 'pull_request'
         uses: docker/build-push-action@v6
         with:
           context: emoncms/docker
@@ -54,15 +67,15 @@ jobs:
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
 
       - name: Install oc CLI
-        if: github.event_name != 'pull_request'
         uses: redhat-actions/openshift-tools-installer@v1
         with:
           oc: "4"
 
       # The deployment uses the latest tag, so a new image alone does not restart it
       - name: Roll out
-        if: github.event_name != 'pull_request'
+        env:
+          TOKEN: ${{ secrets.APPUIO_TOKEN }}
         run: |
-          oc login --server=https://api.exoscale-ch-gva-2-0.appuio.cloud:6443 --token=${{ secrets.APPUIO_TOKEN }}
+          oc login --server=https://api.exoscale-ch-gva-2-0.appuio.cloud:6443 --token="$TOKEN"
           oc -n arska-teslacontrol rollout restart deploy/emoncms
           oc -n arska-teslacontrol rollout status deploy/emoncms --timeout=5m
