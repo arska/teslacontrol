@@ -112,10 +112,15 @@ def offer_charger(url, amps):
         http(url + "/api/cancelChargeNow", b"{}")
 
 
+def parse_request(node):
+    """evcc writes only changes, so a missing value means it has not asked for power."""
+    values = node if isinstance(node, dict) else {}
+    values = {k: float(v["value"]) for k, v in values.items() if v["value"] is not None}
+    return {"enable": 0, **values}
+
+
 def read_request(url, headers):
-    node = json.loads(http(url + "/input/get?node=evcc", headers=headers))
-    values = {k: float(v["value"]) for k, v in node.items() if v["value"] is not None}
-    return values if "enable" in values else None
+    return parse_request(json.loads(http(url + "/input/get?node=evcc", headers=headers)))
 
 
 def post_status(url, headers, values):

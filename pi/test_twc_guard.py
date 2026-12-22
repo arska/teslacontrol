@@ -1,7 +1,7 @@
 """Run: python3 -m unittest discover pi"""
 import unittest
 
-from twc_guard import Guard, car_status, wanted_amps
+from twc_guard import Guard, car_status, parse_request, wanted_amps
 
 
 class House:
@@ -105,6 +105,16 @@ class WantedTest(unittest.TestCase):
     def test_long_loss_charges_only_at_night(self):
         self.assertEqual(wanted_amps(None, 1000, 3), 16)
         self.assertEqual(wanted_amps(None, 1000, 12), 0)
+
+
+class RequestTest(unittest.TestCase):
+    def test_reads_values(self):
+        node = {"enable": {"time": 1, "value": 1}, "maxcurrent": {"time": 1, "value": "13"}}
+        self.assertEqual(parse_request(node), {"enable": 1, "maxcurrent": 13})
+
+    def test_reachable_but_nothing_asked_means_off(self):
+        self.assertEqual(wanted_amps(parse_request("Node does not exist"), 0, 3), 0)
+        self.assertEqual(wanted_amps(parse_request({"enable": {"time": None, "value": None}}), 0, 3), 0)
 
 
 class StatusTest(unittest.TestCase):

@@ -1,0 +1,15 @@
+[Unit]
+Description=Limit the Wall Connector to what the main fuse has left
+After=network-online.target twcmanager.service
+Wants=network-online.target
+
+[Service]
+DynamicUser=yes
+EnvironmentFile=/etc/twc-guard.env
+ExecStart=/usr/bin/python3 -u /usr/local/lib/twc_guard.py
+Restart=always
+RestartSec=5
+OOMScoreAdjust=-800
+
+[Install]
+WantedBy=multi-user.target

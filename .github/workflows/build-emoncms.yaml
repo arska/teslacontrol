@@ -27,6 +27,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Test the fuse guard
+        run: python3 -m unittest discover pi
+
       - name: Build
         uses: docker/build-push-action@v6
         with:
