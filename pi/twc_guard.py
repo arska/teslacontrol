@@ -13,7 +13,7 @@ import urllib.parse
 import urllib.request
 
 FUSE = 34  # A per phase, 1 A under the main fuse
-MIN, MAX = 6, 16  # A the car accepts at least, A the charger's breaker allows
+MIN, MAX = 6, 16  # A the Wall Connector can offer at least (the car alone could do 5), A the charger's breaker allows
 SETTLE = 20  # s until meter and car agree again after a change
 STEADY = 60  # s a change must last before the offer rises or charging stops
 HOLD = 900  # s before restarting: the car refuses after a few stops in a session
