@@ -22,6 +22,12 @@
     {
       "matchManagers": ["github-actions"],
       "automerge": true
+    },
+    {
+      "description": "PHP 8.x releases count as minor, but emoncms 11 and 12 are only tested up to PHP 8.4",
+      "matchPackageNames": ["library/php", "dockerhub.vshn.net/library/php", "php"],
+      "matchUpdateTypes": ["minor", "major"],
+      "automerge": false
     }
   ]
 }

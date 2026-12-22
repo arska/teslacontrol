@@ -23,11 +23,16 @@ RUN sed -i '/<Directory \/var\/www\/>/,/<\/Directory>/ s/AllowOverride None/Allo
 
 # Clone emoncms and modules
 # renovate: datasource=github-tags depName=emoncms/emoncms
-ARG EMONCMS_VERSION=11.15.15
+ARG EMONCMS_VERSION=11.19.8
+# Last releases for emoncms 11. Later ones use Bootstrap 5 and need emoncms 12,
+# so raise them by hand together with it (see docs/emoncms-upgrade.md).
+ARG GRAPH_VERSION=3.4.4
+ARG DASHBOARD_VERSION=4.1.4
+ARG APP_VERSION=3.5.0
 RUN git clone --depth 1 --branch ${EMONCMS_VERSION} https://github.com/emoncms/emoncms.git /var/www/html && \
-    git clone --depth 1 https://github.com/emoncms/graph.git /var/www/html/Modules/graph && \
-    git clone --depth 1 https://github.com/emoncms/dashboard.git /var/www/html/Modules/dashboard && \
-    git clone --depth 1 https://github.com/emoncms/app.git /var/www/html/Modules/app
+    git clone --depth 1 --branch ${GRAPH_VERSION} https://github.com/emoncms/graph.git /var/www/html/Modules/graph && \
+    git clone --depth 1 --branch ${DASHBOARD_VERSION} https://github.com/emoncms/dashboard.git /var/www/html/Modules/dashboard && \
+    git clone --depth 1 --branch ${APP_VERSION} https://github.com/emoncms/app.git /var/www/html/Modules/app
 
 # Create data and log directories
 RUN mkdir -p /var/opt/emoncms/phpfina /var/opt/emoncms/phptimeseries /var/log/emoncms

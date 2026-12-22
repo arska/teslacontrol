@@ -6,6 +6,8 @@ on:
       - main
     paths:
       - 'emoncms/docker/**'
+  # Every pull request, not only emoncms ones: Renovate automerges only when a check passed
+  pull_request:
   workflow_dispatch:
 
 env:
@@ -23,14 +25,26 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: emoncms/docker
+          load: true
+          tags: emoncms:test
+
+      - name: Test the upgrade from the running version
+        run: emoncms/docker/smoke-test.sh emoncms:test
+
       - name: Log in to GHCR
+        if: github.event_name != 'pull_request'
         uses: docker/login-action@v3
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push
+      - name: Push
+        if: github.event_name != 'pull_request'
         uses: docker/build-push-action@v6
         with:
           context: emoncms/docker
@@ -38,3 +52,17 @@ jobs:
           tags: |
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
+
+      - name: Install oc CLI
+        if: github.event_name != 'pull_request'
+        uses: redhat-actions/openshift-tools-installer@v1
+        with:
+          oc: "4"
+
+      # The deployment uses the latest tag, so a new image alone does not restart it
+      - name: Roll out
+        if: github.event_name != 'pull_request'
+        run: |
+          oc login --server=https://api.exoscale-ch-gva-2-0.appuio.cloud:6443 --token=${{ secrets.APPUIO_TOKEN }}
+          oc -n arska-teslacontrol rollout restart deploy/emoncms
+          oc -n arska-teslacontrol rollout status deploy/emoncms --timeout=5m

@@ -62,6 +62,10 @@ feedviewpath = "graph/"
 level = ${EMONCMS_LOG_LEVEL}
 SETTINGS
 
+# emoncms only creates tables on an empty database; schema changes of an update
+# are otherwise a button on the admin page.
+php /var/www/html/scripts/emoncms-cli admin:dbupdate
+
 echo "emoncms: settings.ini generated, starting..."
 
 exec "$@"
