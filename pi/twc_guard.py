@@ -1,0 +1,211 @@
+#!/usr/bin/env python3
+"""Keep the house under its main fuse by limiting the Tesla Wall Connector.
+
+Every 10 seconds: read the current per phase from IoTaWatt, take what evcc wants
+from emoncms, and give TWCManager the lower of that and what the fullest phase
+has left. Needs neither Tesla nor the internet: see docs/twc-guard.md.
+
+A Gen2 Wall Connector takes 0 A as 6 A, only silence on RS485 stops the car. So
+"off" with a car plugged in means stopping TWCManager.
+"""
+import json
+import logging
+import os
+import subprocess
+import time
+import urllib.parse
+import urllib.request
+
+FUSE = 34  # A per phase, 1 A under the main fuse
+MIN, MAX = 6, 16  # A the Wall Connector can offer at least (the car alone could do 5), A the charger's breaker allows
+SETTLE = 20  # s until meter and car agree again after a change
+STEADY = 60  # s a change must last before the offer rises or charging stops
+HOLD = 900  # s before restarting: the car refuses after a few stops in a session
+LEASE = 90  # s until TWCManager falls back to 0 A unless this script renews
+LINK = 20  # s after the link comes up in which state 0 does not mean "no car"
+EVCC_LOST = 900  # s without evcc before charging at night on our own
+NIGHT = range(0, 7)  # local hours for that
+
+log = logging.getLogger("twc-guard")
+
+
+class Guard:
+    def __init__(self):
+        self.offer = 0
+        self.changed = self.hold_until = float("-inf")
+        self.low_since = self.high_since = None
+
+    def _set(self, now, amps):
+        if amps != self.offer:
+            self.offer, self.changed = amps, now
+            self.high_since = None
+        return self.offer
+
+    def step(self, now, phases, car, wanted):
+        """Amps to offer. phases is None when the meter gives no fresh reading."""
+        wanted = min(int(wanted), MAX)
+        if wanted < MIN:
+            self.low_since = None
+            return self._set(now, 0)
+        if phases is not None and now - self.changed < SETTLE:
+            return self._set(now, min(self.offer, wanted))
+
+        room = int(FUSE - max(phases) + car) if phases is not None else 0
+        if room < MIN:
+            self.high_since = None
+            if not self.offer:
+                return 0
+            if self.low_since is None:
+                self.low_since = now
+            if now - self.low_since >= STEADY:
+                self.low_since, self.hold_until = None, now + HOLD
+                return self._set(now, 0)
+            return self._set(now, MIN)
+
+        self.low_since = None
+        target = min(room, wanted)
+        if not self.offer:
+            return self._set(now, target) if now >= self.hold_until else 0
+        if target <= self.offer:
+            self.high_since = None
+            return self._set(now, target)
+        if self.high_since is None:
+            self.high_since = now
+        return self._set(now, target) if now - self.high_since >= STEADY else self.offer
+
+
+class Link:
+    """Whether to talk to the Wall Connector, and whether a car is plugged in."""
+
+    def __init__(self, now):
+        self.talk, self.since, self.plugged = True, now, False
+        self.offer = 0
+
+    def step(self, now, state, offer):
+        """state is None while the charger is silent. Unplugging then goes unseen."""
+        if state is not None and (state or now - self.since >= LINK):
+            self.plugged = state != 0
+        # the car holds its last current for a minute of silence: lower it to 6 A first
+        talk = bool(offer or self.offer) or not self.plugged
+        self.offer = offer
+        if talk and not self.talk:
+            self.since = now
+        self.talk = talk
+        return talk
+
+
+def wanted_amps(request, lost_for, hour):
+    """Amps evcc asks for, or None to keep the last request."""
+    if request is not None:
+        return request.get("maxcurrent", MAX) if request["enable"] else 0
+    if lost_for < EVCC_LOST:
+        return None
+    return MAX if hour in NIGHT else 0
+
+
+def car_status(state, amps):
+    """evcc's status letter for a Wall Connector state."""
+    if amps > 1:
+        return "C"
+    return "A" if state == 0 else "B"
+
+
+def http(url, data=None, headers={}):
+    request = urllib.request.Request(url, data=data, headers=headers)
+    with urllib.request.urlopen(request, timeout=5) as response:
+        return response.read()
+
+
+def read_phases(url):
+    outputs = {o["name"]: o["value"] for o in json.loads(http(url + "/status?outputs="))["outputs"]}
+    # abs: a sensor mounted the wrong way round must not hide load
+    return [abs(float(outputs[phase])) for phase in ("l1", "l2", "l3")]
+
+
+def read_charger(url):
+    """State and amps of the Wall Connector, None while it is silent."""
+    for name, twc in json.loads(http(url + "/api/getSlaveTWCs")).items():
+        if name != "total" and twc["lastHeartbeat"] < 30:
+            return int(twc["state"]), float(twc["reportedAmpsActual"])
+    return None
+
+
+def offer_charger(url, amps):
+    if amps:
+        body = json.dumps({"chargeNowRate": amps, "chargeNowDuration": LEASE}).encode()
+        http(url + "/api/chargeNow", body)
+    else:
+        http(url + "/api/cancelChargeNow", b"{}")
+
+
+def set_link(talk):
+    subprocess.run(["systemctl", "start" if talk else "stop", "twcmanager"], check=True, timeout=30)
+
+
+def parse_request(node):
+    """evcc writes only changes, so a missing value means it has not asked for power."""
+    values = node if isinstance(node, dict) else {}
+    values = {k: float(v["value"]) for k, v in values.items() if v["value"] is not None}
+    return {"enable": 0, **values}
+
+
+def read_request(url, headers):
+    return parse_request(json.loads(http(url + "/input/get?node=evcc", headers=headers)))
+
+
+def post_status(url, headers, values):
+    query = urllib.parse.urlencode({"node": "twc", "fulljson": json.dumps(values)})
+    http(url + "/input/post", query.encode(), headers)
+
+
+def attempt(what, function, *args):
+    try:
+        return function(*args)
+    except Exception as error:  # any broken source counts as "no reading"
+        log.warning("%s: %s", what, error)
+        return None
+
+
+def main():
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    iotawatt = os.environ["IOTAWATT_URL"]
+    twc = os.environ.get("TWCMANAGER_URL", "http://127.0.0.1:8080")
+    emoncms = os.environ["EMONCMS_URL"]
+    headers = {"Authorization": "Bearer " + os.environ["EMONCMS_KEY"]}
+
+    guard, link = Guard(), Link(time.monotonic())
+    wanted, last_evcc, last, renewed = 0, time.monotonic(), None, 0
+    while True:
+        now = time.monotonic()
+        charger = attempt("charger", read_charger, twc) if link.talk else None
+        phases = attempt("IoTaWatt", read_phases, iotawatt)
+        request = attempt("emoncms", read_request, emoncms, headers)
+        if request is not None:
+            last_evcc = now
+        asked = wanted_amps(request, now - last_evcc, time.localtime().tm_hour)
+        wanted = wanted if asked is None else asked
+
+        state, car = charger or (0, 0)
+        offer = guard.step(now, phases, car, wanted)
+        talk = link.step(now, charger and state, offer)
+        if (talk, offer) != last:
+            log.info("offer %s A%s (evcc %s A, phases %s, car %s A)", offer,
+                     "" if talk else ", silent", wanted, phases, car)
+        if (talk, offer) != last or now - renewed >= LEASE / 3:
+            try:
+                set_link(talk)
+                if talk:
+                    offer_charger(twc, offer)
+                last, renewed = (talk, offer), now
+            except Exception as error:  # TWCManager needs a few seconds to start
+                log.warning("TWCManager: %s", error)
+        if charger or not talk:
+            letter = car_status(state, car) if charger else "B"
+            status = {"status": "ABC".index(letter), "state": state,
+                      "enabled": int(wanted >= MIN), "offer": offer, "car": car}
+            attempt("status", post_status, emoncms, headers, status)
+        time.sleep(max(0, 10 - (time.monotonic() - now)))
+
+
+if __name__ == "__main__":
+    main()
