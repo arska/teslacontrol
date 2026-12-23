@@ -130,6 +130,16 @@ class LinkTest(unittest.TestCase):
         self.assertTrue(link.step(40, 1, 0))
         self.assertFalse(link.step(50, 9, 0))
 
+    def test_state_9_after_a_new_offer_is_no_car(self):
+        """It answers 9 for a few seconds then, seen in a loop on 2026-12-23."""
+        link = Link(0)
+        link.step(30, 0, 0)
+        link.step(40, 0, 16)
+        link.step(50, 9, 16)
+        link.step(70, 0, 0)
+        self.assertTrue(link.step(80, 9, 0))
+        self.assertFalse(link.plugged)
+
     def test_ignores_state_0_right_after_linking(self):
         link = Link(0)
         link.step(30, 9, 0)
@@ -168,10 +178,17 @@ class RequestTest(unittest.TestCase):
 
 class StatusTest(unittest.TestCase):
     def test_states(self):
-        self.assertEqual(car_status(0, 0), "A")
-        self.assertEqual(car_status(3, 0), "B")
-        self.assertEqual(car_status(1, 12), "C")
-        self.assertEqual(car_status(1, 0.2), "B")
+        self.assertEqual(car_status(False, 0), "A")
+        self.assertEqual(car_status(True, 0), "B")
+        self.assertEqual(car_status(True, 12), "C")
+        self.assertEqual(car_status(True, 0.2), "B")
+
+    def test_reports_nothing_until_the_state_has_settled(self):
+        link = Link(0)
+        link.step(10, 9, 0)
+        self.assertIsNone(car_status(link.plugged, 0))
+        link.step(30, 0, 0)
+        self.assertEqual(car_status(link.plugged, 0), "A")
 
 
 if __name__ == "__main__":

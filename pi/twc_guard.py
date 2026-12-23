@@ -22,7 +22,7 @@ SETTLE = 20  # s until meter and car agree again after a change
 STEADY = 60  # s a change must last before the offer rises or charging stops
 HOLD = 900  # s before restarting: the car refuses after a few stops in a session
 LEASE = 90  # s until TWCManager falls back to 0 A unless this script renews
-LINK = 20  # s after the link comes up in which state 0 does not mean "no car"
+LINK = 20  # s after linking or a new offer until the state tells whether a car is there
 EVCC_LOST = 900  # s without evcc before charging at night on our own
 NIGHT = range(0, 7)  # local hours for that
 
@@ -78,19 +78,18 @@ class Link:
     """Whether to talk to the Wall Connector, and whether a car is plugged in."""
 
     def __init__(self, now):
-        self.talk, self.since, self.plugged = True, now, False
+        self.talk, self.since, self.plugged = True, now, None  # not known yet
         self.offer = 0
 
     def step(self, now, state, offer):
         """state is None while the charger is silent. Unplugging then goes unseen."""
-        if state is not None and (state or now - self.since >= LINK):
+        if state is not None and now - self.since >= LINK:
             self.plugged = state != 0
         # the car holds its last current for a minute of silence: lower it to 6 A first
         talk = bool(offer or self.offer) or not self.plugged
-        self.offer = offer
-        if talk and not self.talk:
+        if offer != self.offer or talk and not self.talk:
             self.since = now
-        self.talk = talk
+        self.offer, self.talk = offer, talk
         return talk
 
 
@@ -103,11 +102,11 @@ def wanted_amps(request, lost_for, hour):
     return MAX if hour in NIGHT else 0
 
 
-def car_status(state, amps):
-    """evcc's status letter for a Wall Connector state."""
+def car_status(plugged, amps):
+    """evcc's status letter, None while it is not known yet whether a car is there."""
     if amps > 1:
         return "C"
-    return "A" if state == 0 else "B"
+    return None if plugged is None else "B" if plugged else "A"
 
 
 def http(url, data=None, headers={}):
@@ -199,8 +198,8 @@ def main():
                 last, renewed = (talk, offer), now
             except Exception as error:  # TWCManager needs a few seconds to start
                 log.warning("TWCManager: %s", error)
-        if charger or not talk:
-            letter = car_status(state, car) if charger else "B"
+        letter = car_status(link.plugged, car)
+        if letter and (charger or not talk):
             status = {"status": "ABC".index(letter), "state": state,
                       "enabled": int(wanted >= MIN), "offer": offer, "car": car}
             attempt("status", post_status, emoncms, headers, status)

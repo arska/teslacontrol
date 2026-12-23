@@ -43,6 +43,11 @@ S85d:
 The guard keeps talking while no car is connected, so it sees a car being plugged
 in. Unplugging during silence goes unseen until the next charge starts.
 
+The charger answers state 9 for some seconds after linking or a new offer, with
+or without a car. The guard therefore trusts the state only after 20 s. evcc can
+only load the car while Tesla answers. If evcc restarts while Tesla refuses, the
+plan is gone and "smart" never charges until the next restart.
+
 ## Install on the Pi
 
 ```bash
