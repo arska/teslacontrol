@@ -178,10 +178,17 @@ class RequestTest(unittest.TestCase):
 
 class StatusTest(unittest.TestCase):
     def test_states(self):
-        self.assertEqual(car_status(0, 0), "A")
-        self.assertEqual(car_status(3, 0), "B")
-        self.assertEqual(car_status(1, 12), "C")
-        self.assertEqual(car_status(1, 0.2), "B")
+        self.assertEqual(car_status(False, 0), "A")
+        self.assertEqual(car_status(True, 0), "B")
+        self.assertEqual(car_status(True, 12), "C")
+        self.assertEqual(car_status(True, 0.2), "B")
+
+    def test_reports_nothing_until_the_state_has_settled(self):
+        link = Link(0)
+        link.step(10, 9, 0)
+        self.assertIsNone(car_status(link.plugged, 0))
+        link.step(30, 0, 0)
+        self.assertEqual(car_status(link.plugged, 0), "A")
 
 
 if __name__ == "__main__":

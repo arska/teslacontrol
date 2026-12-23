@@ -78,7 +78,7 @@ class Link:
     """Whether to talk to the Wall Connector, and whether a car is plugged in."""
 
     def __init__(self, now):
-        self.talk, self.since, self.plugged = True, now, False
+        self.talk, self.since, self.plugged = True, now, None  # not known yet
         self.offer = 0
 
     def step(self, now, state, offer):
@@ -102,11 +102,11 @@ def wanted_amps(request, lost_for, hour):
     return MAX if hour in NIGHT else 0
 
 
-def car_status(state, amps):
-    """evcc's status letter for a Wall Connector state."""
+def car_status(plugged, amps):
+    """evcc's status letter, None while it is not known yet whether a car is there."""
     if amps > 1:
         return "C"
-    return "A" if state == 0 else "B"
+    return None if plugged is None else "B" if plugged else "A"
 
 
 def http(url, data=None, headers={}):
@@ -198,8 +198,8 @@ def main():
                 last, renewed = (talk, offer), now
             except Exception as error:  # TWCManager needs a few seconds to start
                 log.warning("TWCManager: %s", error)
-        if charger or not talk:
-            letter = car_status(state, car) if charger else "B"
+        letter = car_status(link.plugged, car)
+        if letter and (charger or not talk):
             status = {"status": "ABC".index(letter), "state": state,
                       "enabled": int(wanted >= MIN), "offer": offer, "car": car}
             attempt("status", post_status, emoncms, headers, status)
