@@ -14,8 +14,8 @@ Tesla is unreachable.
 | What fails | What happens |
 |---|---|
 | IoTaWatt | 6 A at once, off after a minute |
-| twc_guard.py | TWCManager's charge-now rate expires, off within 90 s |
-| TWCManager or the Pi | the Wall Connector stops by itself without a master (not tested yet) |
+| twc_guard.py | systemd stops TWCManager with it, the car stops after a minute; the guard restarts after 5 s |
+| TWCManager or the Pi | the Wall Connector stops by itself after a minute without a master |
 | internet or emoncms | the last request stays for 15 minutes, then 16 A from 00:00 to 07:00 |
 | evcc alone | the last request stays; the evcc alerts report it |
 
@@ -26,12 +26,22 @@ If emoncms loses the request, charging pauses until evcc notices and asks again.
 The guard assumes the car draws the same current on all 3 phases, like the S85d.
 A car charging on one phase needs a per-phase calculation first.
 
-**"Off" does not work yet.** TWCManager's code says a Gen2 Wall Connector takes
-0 A as its minimum, so with the default stop mode the car keeps charging at 6 A
-in every "off" case above. Without Tesla's API only silence on RS485 stops it
-(`chargeStopMode` 2), and the car refuses to charge after about three such stops
-until it is plugged in again. Find out on the real charger how it stops and
-starts again before evcc is switched over.
+**"Off" means silence.** A Gen2 Wall Connector takes 0 A as 6 A, so the guard
+lowers the car to 6 A and then stops TWCManager. Measured on 2026-12-23 with the
+S85d:
+
+- The car stops 60 s after the last message and starts 15 to 20 s after TWCManager
+  is back, also when it was plugged in during the silence.
+- During that minute it keeps its last current, hence the step to 6 A first.
+- While it waits, the car shows "Unable to charge - No primary Wall Connector" and
+  the app "Ladefehler - Kein Strom". That is expected.
+- Lowering 16 A to 6 A takes about 3 s, raising about 10 s.
+- TWCManager's docs say a Tesla refuses to charge after about three such stops
+  until it is plugged in again. Two in a row were fine. Each gap in evcc's plan
+  uses one.
+
+The guard keeps talking while no car is connected, so it sees a car being plugged
+in. Unplugging during silence goes unseen until the next charge starts.
 
 ## Install on the Pi
 
@@ -40,6 +50,8 @@ scp pi/twc_guard.py pi/twc-guard.service arska@<pi>:
 sudo install -m 644 twc_guard.py /usr/local/lib/
 sudo install -m 644 twc-guard.service /etc/systemd/system/
 sudo install -m 600 /dev/null /etc/twc-guard.env   # then fill it, see below
+sudo systemctl daemon-reload
+sudo systemctl disable twcmanager   # the guard starts and stops it
 sudo systemctl enable --now twc-guard
 ```
 
@@ -53,7 +65,7 @@ EMONCMS_KEY=<emoncms read & write key>
 
 TWCManager must be set to "Do not charge" outside its schedule
 (`nonScheduledAction` 2) and must have no schedule of its own (`scheduledAmpsMax`
-0). Otherwise it charges on when evcc says off or the guard dies.
+0). Otherwise it may offer more than the guard allows.
 
 ## evcc
 
@@ -83,15 +95,11 @@ maxcurrent:   # same source, uri, method and headers
 ```
 
 Also needed: tariff `nordpool`, region `FI`; default mode "smart"; a repeating
-plan on the vehicle; scheduled charging off in the car, or it waits for its own
-start time.
+plan on the vehicle. In the car: scheduled charging off, or it waits for its own
+start time, and the current at 16 A, because the lower of the two limits counts.
 
-## To check on the real charger
+## Not tested yet
 
-- Whether 0 A stops the car, and if not, whether silence does and the car starts
-  again afterwards. A car plugged in during silence should not start at all,
-  which would let "smart" wait without using up a stop.
-- Which state it reports with no car, and with a car while 0 A is offered.
-  State 0 is sent to evcc as "no car", and evcc never starts a charge then.
-- Whether the car starts by itself after hours at 0 A.
-- That the current drops when the water heater or the spa switches on.
+- Whether the car still starts after hours of silence, or after a third stop.
+- The current when the water heater or the spa switches on while the car charges.
+- The whole way through the real evcc and emoncms.

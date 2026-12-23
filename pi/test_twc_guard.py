@@ -1,7 +1,7 @@
 """Run: python3 -m unittest discover pi"""
 import unittest
 
-from twc_guard import Guard, car_status, parse_request, wanted_amps
+from twc_guard import Guard, Link, car_status, parse_request, wanted_amps
 
 
 class House:
@@ -96,6 +96,48 @@ class GuardTest(unittest.TestCase):
 
     def test_never_above_the_breaker_rating(self):
         self.assertEqual(Guard().step(0, [0, 0, 0], 0, 32), 16)
+
+
+class LinkTest(unittest.TestCase):
+    """0 A does not stop a Gen2, silence does. States as seen on 2026-12-23."""
+
+    def test_keeps_talking_without_a_car_so_a_plug_in_is_seen(self):
+        link = Link(0)
+        self.assertTrue(link.step(30, 0, 0))
+        self.assertFalse(link.plugged)
+
+    def test_goes_silent_when_a_car_is_plugged_in_while_off(self):
+        link = Link(0)
+        self.assertFalse(link.step(30, 9, 0))
+        self.assertTrue(link.plugged)
+
+    def test_stays_silent_and_remembers_the_car(self):
+        link = Link(0)
+        link.step(30, 9, 0)
+        self.assertFalse(link.step(40, None, 0))
+        self.assertFalse(link.step(20000, None, 0))
+        self.assertTrue(link.plugged)
+
+    def test_talks_again_when_power_is_offered(self):
+        link = Link(0)
+        link.step(30, 9, 0)
+        self.assertTrue(link.step(40, None, 16))
+
+    def test_lowers_the_car_before_going_silent(self):
+        """The car keeps its last current for a minute of silence."""
+        link = Link(0)
+        link.step(30, 9, 16)
+        self.assertTrue(link.step(40, 1, 0))
+        self.assertFalse(link.step(50, 9, 0))
+
+    def test_ignores_state_0_right_after_linking(self):
+        link = Link(0)
+        link.step(30, 9, 0)
+        link.step(40, None, 16)
+        link.step(50, 0, 16)
+        self.assertTrue(link.plugged)
+        link.step(80, 0, 16)
+        self.assertFalse(link.plugged)
 
 
 class WantedTest(unittest.TestCase):

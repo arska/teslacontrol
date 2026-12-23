@@ -4,10 +4,14 @@
 Every 10 seconds: read the current per phase from IoTaWatt, take what evcc wants
 from emoncms, and give TWCManager the lower of that and what the fullest phase
 has left. Needs neither Tesla nor the internet: see docs/twc-guard.md.
+
+A Gen2 Wall Connector takes 0 A as 6 A, only silence on RS485 stops the car. So
+"off" with a car plugged in means stopping TWCManager.
 """
 import json
 import logging
 import os
+import subprocess
 import time
 import urllib.parse
 import urllib.request
@@ -17,7 +21,8 @@ MIN, MAX = 6, 16  # A the Wall Connector can offer at least (the car alone could
 SETTLE = 20  # s until meter and car agree again after a change
 STEADY = 60  # s a change must last before the offer rises or charging stops
 HOLD = 900  # s before restarting: the car refuses after a few stops in a session
-LEASE = 90  # s until TWCManager stops charging unless this script renews
+LEASE = 90  # s until TWCManager falls back to 0 A unless this script renews
+LINK = 20  # s after the link comes up in which state 0 does not mean "no car"
 EVCC_LOST = 900  # s without evcc before charging at night on our own
 NIGHT = range(0, 7)  # local hours for that
 
@@ -69,6 +74,26 @@ class Guard:
         return self._set(now, target) if now - self.high_since >= STEADY else self.offer
 
 
+class Link:
+    """Whether to talk to the Wall Connector, and whether a car is plugged in."""
+
+    def __init__(self, now):
+        self.talk, self.since, self.plugged = True, now, False
+        self.offer = 0
+
+    def step(self, now, state, offer):
+        """state is None while the charger is silent. Unplugging then goes unseen."""
+        if state is not None and (state or now - self.since >= LINK):
+            self.plugged = state != 0
+        # the car holds its last current for a minute of silence: lower it to 6 A first
+        talk = bool(offer or self.offer) or not self.plugged
+        self.offer = offer
+        if talk and not self.talk:
+            self.since = now
+        self.talk = talk
+        return talk
+
+
 def wanted_amps(request, lost_for, hour):
     """Amps evcc asks for, or None to keep the last request."""
     if request is not None:
@@ -113,6 +138,10 @@ def offer_charger(url, amps):
         http(url + "/api/cancelChargeNow", b"{}")
 
 
+def set_link(talk):
+    subprocess.run(["systemctl", "start" if talk else "stop", "twcmanager"], check=True, timeout=30)
+
+
 def parse_request(node):
     """evcc writes only changes, so a missing value means it has not asked for power."""
     values = node if isinstance(node, dict) else {}
@@ -144,11 +173,11 @@ def main():
     emoncms = os.environ["EMONCMS_URL"]
     headers = {"Authorization": "Bearer " + os.environ["EMONCMS_KEY"]}
 
-    guard = Guard()
-    wanted, last_evcc, last_offer, renewed = 0, time.monotonic(), None, 0
+    guard, link = Guard(), Link(time.monotonic())
+    wanted, last_evcc, last, renewed = 0, time.monotonic(), None, 0
     while True:
         now = time.monotonic()
-        charger = attempt("charger", read_charger, twc)
+        charger = attempt("charger", read_charger, twc) if link.talk else None
         phases = attempt("IoTaWatt", read_phases, iotawatt)
         request = attempt("emoncms", read_request, emoncms, headers)
         if request is not None:
@@ -158,16 +187,21 @@ def main():
 
         state, car = charger or (0, 0)
         offer = guard.step(now, phases, car, wanted)
-        if offer != last_offer:
-            log.info("offer %s A (evcc %s A, phases %s, car %s A)", offer, wanted, phases, car)
-        if offer != last_offer or now - renewed >= LEASE / 3:
+        talk = link.step(now, charger and state, offer)
+        if (talk, offer) != last:
+            log.info("offer %s A%s (evcc %s A, phases %s, car %s A)", offer,
+                     "" if talk else ", silent", wanted, phases, car)
+        if (talk, offer) != last or now - renewed >= LEASE / 3:
             try:
-                offer_charger(twc, offer)
-                last_offer, renewed = offer, now
-            except Exception as error:
+                set_link(talk)
+                if talk:
+                    offer_charger(twc, offer)
+                last, renewed = (talk, offer), now
+            except Exception as error:  # TWCManager needs a few seconds to start
                 log.warning("TWCManager: %s", error)
-        if charger:
-            status = {"status": "ABC".index(car_status(state, car)), "state": state,
+        if charger or not talk:
+            letter = car_status(state, car) if charger else "B"
+            status = {"status": "ABC".index(letter), "state": state,
                       "enabled": int(wanted >= MIN), "offer": offer, "car": car}
             attempt("status", post_status, emoncms, headers, status)
         time.sleep(max(0, 10 - (time.monotonic() - now)))
