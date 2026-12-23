@@ -130,6 +130,16 @@ class LinkTest(unittest.TestCase):
         self.assertTrue(link.step(40, 1, 0))
         self.assertFalse(link.step(50, 9, 0))
 
+    def test_state_9_after_a_new_offer_is_no_car(self):
+        """It answers 9 for a few seconds then, seen in a loop on 2026-12-23."""
+        link = Link(0)
+        link.step(30, 0, 0)
+        link.step(40, 0, 16)
+        link.step(50, 9, 16)
+        link.step(70, 0, 0)
+        self.assertTrue(link.step(80, 9, 0))
+        self.assertFalse(link.plugged)
+
     def test_ignores_state_0_right_after_linking(self):
         link = Link(0)
         link.step(30, 9, 0)

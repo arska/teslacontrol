@@ -22,7 +22,7 @@ SETTLE = 20  # s until meter and car agree again after a change
 STEADY = 60  # s a change must last before the offer rises or charging stops
 HOLD = 900  # s before restarting: the car refuses after a few stops in a session
 LEASE = 90  # s until TWCManager falls back to 0 A unless this script renews
-LINK = 20  # s after the link comes up in which state 0 does not mean "no car"
+LINK = 20  # s after linking or a new offer until the state tells whether a car is there
 EVCC_LOST = 900  # s without evcc before charging at night on our own
 NIGHT = range(0, 7)  # local hours for that
 
@@ -83,14 +83,13 @@ class Link:
 
     def step(self, now, state, offer):
         """state is None while the charger is silent. Unplugging then goes unseen."""
-        if state is not None and (state or now - self.since >= LINK):
+        if state is not None and now - self.since >= LINK:
             self.plugged = state != 0
         # the car holds its last current for a minute of silence: lower it to 6 A first
         talk = bool(offer or self.offer) or not self.plugged
-        self.offer = offer
-        if talk and not self.talk:
+        if offer != self.offer or talk and not self.talk:
             self.since = now
-        self.talk = talk
+        self.offer, self.talk = offer, talk
         return talk
 
 
