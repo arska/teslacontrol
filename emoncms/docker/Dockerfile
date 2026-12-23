@@ -23,7 +23,7 @@ RUN sed -i '/<Directory \/var\/www\/>/,/<\/Directory>/ s/AllowOverride None/Allo
 
 # Clone emoncms and modules
 # renovate: datasource=github-tags depName=emoncms/emoncms
-ARG EMONCMS_VERSION=11.19.8
+ARG EMONCMS_VERSION=12.2.7
 # Last releases for emoncms 11. Later ones use Bootstrap 5 and need emoncms 12,
 # so raise them by hand together with it (see docs/emoncms-upgrade.md).
 ARG GRAPH_VERSION=3.4.4
