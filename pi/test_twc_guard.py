@@ -4,7 +4,7 @@ import unittest
 from unittest import mock
 
 import twc_guard
-from twc_guard import Guard, Link, car_status, parse_request, wanted_amps
+from twc_guard import Guard, Link, Relief, car_status, parse_request, wanted_amps
 
 
 class House:
@@ -343,6 +343,75 @@ class LoopTest(unittest.TestCase):
             self.first_question(answers=(3, 3, None, 3, 2))
         self.assertEqual([m for m in logs.output if "plug" in m],
                          ["INFO:twc-guard:plug state 3", "INFO:twc-guard:plug state 2"])
+
+
+class HeatingTest(unittest.TestCase):
+    """The floor heating alone can overload phase 1, the car cannot make up for that."""
+
+    def test_pauses_only_after_a_minute_of_load(self):
+        relief = Relief()
+        self.assertFalse(relief.step(0, 29))
+        self.assertFalse(relief.step(50, 29))
+        self.assertTrue(relief.step(60, 29))
+
+    def test_a_short_peak_or_a_missing_reading_starts_over(self):
+        for gap in (28, None):
+            relief = Relief()
+            relief.step(0, 29)
+            relief.step(30, gap)
+            self.assertFalse(relief.step(60, 29))
+
+    def test_asks_at_most_once_a_minute(self):
+        relief = Relief()
+        relief.step(0, 40)
+        relief.step(60, 40)
+        self.assertFalse(relief.step(70, 40))
+        self.assertTrue(relief.step(120, 40))
+
+    def pause(self, output):
+        calls = []
+
+        def http(url):
+            calls.append(url)
+            return json.dumps({"output": output})
+
+        with mock.patch.object(twc_guard, "http", http):
+            twc_guard.pause_heating("http://shelly")
+        return calls
+
+    def test_the_shelly_switches_itself_on_again(self):
+        self.assertEqual(self.pause(True)[1:],
+                         ["http://shelly/rpc/Switch.Set?id=0&on=false&toggle_after=900"])
+
+    def test_leaves_heating_that_is_off_alone(self):
+        """Otherwise the timer would switch it on in an expensive hour."""
+        self.assertEqual(len(self.pause(False)), 1)
+
+    def paused(self, phases, car, **shelly):
+        clock, paused = [0], []
+
+        def sleep(_):
+            clock[0] += 10
+            if clock[0] > 100:
+                raise KeyboardInterrupt
+
+        env = dict.fromkeys(("IOTAWATT_URL", "EMONCMS_URL", "EMONCMS_KEY"), "x") | {"TWC_ID": "1305"}
+        with mock.patch.dict("os.environ", env | shelly), mock.patch.multiple(
+                twc_guard, set_link=mock.DEFAULT, read_charger=lambda _: (1, car),
+                read_phases=lambda _: phases, read_request=lambda *_: {"enable": 1},
+                offer_charger=mock.DEFAULT, post_status=mock.DEFAULT, pause_heating=paused.append), \
+                mock.patch("time.monotonic", lambda: clock[0]), mock.patch("time.sleep", sleep), \
+                self.assertRaises(KeyboardInterrupt):
+            twc_guard.main()
+        return paused
+
+    def test_counts_phase_1_without_the_car(self):
+        self.assertEqual(self.paused([34, 1, 1], 0.0, SHELLY_URL="y"), ["y"])
+        self.assertEqual(self.paused([34, 1, 1], 10.0, SHELLY_URL="y"), [])
+        self.assertEqual(self.paused([1, 34, 34], 0.0, SHELLY_URL="y"), [])
+
+    def test_works_without_a_shelly(self):
+        self.assertEqual(self.paused([34, 1, 1], 0.0), [])
 
 
 class WantedTest(unittest.TestCase):

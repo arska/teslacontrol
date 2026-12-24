@@ -104,9 +104,10 @@ IOTAWATT_URL=http://192.168.88.23
 EMONCMS_URL=https://emoncms.aukia.com
 EMONCMS_KEY=<emoncms read & write key>
 TWC_ID=<the charger's 4 digits, "TWC 1234" in the log of twcmanager>
+SHELLY_URL=http://<shelly>   # optional, see "Floor heating"
 ```
 
-The guard does not start without all four, and then nothing charges. So add a new one
+The guard does not start without the first four, and then nothing charges. So add a new one
 before installing a script that needs it.
 
 TWCManager must be set to "Do not charge" outside its schedule
@@ -162,6 +163,24 @@ maxcurrent:   # same source, uri, method and headers
 Also needed: tariff `nordpool`, region `FI`; default mode "smart"; a repeating
 plan on the vehicle. In the car: scheduled charging off, or it waits for its own
 start time, and the current at 16 A, because the lower of the two limits counts.
+
+## Floor heating
+
+Lowering the car is not always enough: in the 30 days to 2026-12-25 the house alone
+kept phase 1 above 34 A for 29 minutes, at up to 43 A. The hall floor and the
+whirlpool take 12 A each there. So when phase 1 carries more than 28 A without the car
+for a minute, the guard switches the floor heating off for 15 minutes. With 28 A the car
+still has its 6 A.
+
+- The heating hangs on one Shelly Plus 1. Its script from porssari.fi picks the cheap
+  hours and switches the relay only when its plan changes, so it does not undo a pause.
+- The Shelly's own timer (`toggle_after`) ends the pause, also when the Pi is down. An
+  "off" from the script during the pause cancels the timer (tested on 2026-12-25), so
+  the heating does not come back in an expensive hour.
+- On the data of those 30 days this leaves 2 minutes above 34 A, at up to 36 A, for
+  about 80 pauses. It assumes that the Shelly switches both floors on phase 1.
+
+Give the Shelly a fixed address in the router.
 
 ## TeslaMate
 

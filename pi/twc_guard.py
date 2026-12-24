@@ -25,6 +25,7 @@ MIN, MAX = 6, 16  # A the Wall Connector can offer at least (the car alone could
 SETTLE = 20  # s until meter and car agree again after a change
 STEADY = 60  # s a change must last before the offer rises or charging stops
 HOLD = 900  # s before restarting: the car refuses after a few stops in a session
+PAUSE = 900  # s the floor heating stays off when the house alone fills phase 1
 LEASE = 90  # s until TWCManager falls back to 0 A unless this script renews
 LINK = 20  # s after linking or a new offer until the state tells whether a car is there
 RECHECK = 900  # s between checks at 0 A whether an idle car is still there
@@ -124,6 +125,25 @@ class Link:
         return talk
 
 
+class Relief:
+    """Whether to pause the floor heating: most of the big loads share phase 1."""
+
+    def __init__(self):
+        self.since = None
+
+    def step(self, now, load):
+        """load: A on phase 1 without the car, None when unknown."""
+        if load is None or load <= FUSE - MIN:
+            self.since = None
+            return False
+        if self.since is None:
+            self.since = now
+        if now - self.since < STEADY:
+            return False
+        self.since = now  # no use in asking more often
+        return True
+
+
 def wanted_amps(request, lost_for, hour):
     """Amps evcc asks for, or None to keep the last request."""
     if request is not None:
@@ -206,6 +226,13 @@ def offer_charger(url, amps):
         http(url + "/api/cancelChargeNow", b"{}")
 
 
+def pause_heating(url):
+    """The Shelly's own timer ends the pause; an "off" from its price script cancels it."""
+    if json.loads(http(url + "/rpc/Switch.GetStatus?id=0"))["output"]:
+        http(url + f"/rpc/Switch.Set?id=0&on=false&toggle_after={PAUSE}")
+        log.info("floor heating paused for %s s", PAUSE)
+
+
 def set_link(talk):
     subprocess.run(["systemctl", "start" if talk else "stop", "twcmanager"], check=True, timeout=30)
 
@@ -239,10 +266,11 @@ def main():
     iotawatt = os.environ["IOTAWATT_URL"]
     twc = os.environ.get("TWCMANAGER_URL", "http://127.0.0.1:8080")
     twc_id = os.environ["TWC_ID"]
+    shelly = os.environ.get("SHELLY_URL")
     emoncms = os.environ["EMONCMS_URL"]
     headers = {"Authorization": "Bearer " + os.environ["EMONCMS_KEY"]}
 
-    guard, link = Guard(), Link(time.monotonic())
+    guard, link, relief = Guard(), Link(time.monotonic()), Relief()
     wanted, last_evcc, last, renewed = 0, time.monotonic(), None, 0
     last_plug = None
     while True:
@@ -284,6 +312,8 @@ def main():
             status = {"status": "ABC".index(letter), "state": state,
                       "enabled": int(wanted >= MIN), "offer": offer, "car": car}
             attempt("status", post_status, emoncms, headers, status)
+        if relief.step(now, phases and phases[0] - car) and shelly:
+            attempt("Shelly", pause_heating, shelly)
         time.sleep(max(0, 10 - (time.monotonic() - now)))
 
 
