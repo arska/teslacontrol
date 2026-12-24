@@ -92,8 +92,10 @@ class Link:
         if state is not None and now - self.since >= LINK:
             if state or not self.offer:
                 self.plugged, self.checking = state != 0, False
-            elif self.plugged is not False and now >= self.recheck:
+            elif now >= self.recheck:
                 self.checking, self.recheck = True, now + RECHECK
+        if state is None and not offer:
+            self.checking = False  # no answer to wait for, and only silence stops the car
         if self.checking:
             offer = 0
         # the car holds its last current for a minute of silence: lower it to 6 A first
