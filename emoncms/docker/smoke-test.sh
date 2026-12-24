@@ -68,7 +68,7 @@ post "input/list.json?apikey=$read" | grep -q '"L1"' || fail "input not stored"
 post "user/getuuid.json?apikey=$read" | grep -q true || fail getuuid
 
 # Some paths skip the Google login, so a second q must not lead to another page
-for q in q %71; do
+for q in q %71 q%00; do
   code=$(post "input/get?$q=user/login" -o /dev/null -w '%{http_code}')
   [ "$code" = 400 ] || fail "input/get?$q=user/login: HTTP $code"
 done

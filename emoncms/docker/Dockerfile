@@ -37,6 +37,9 @@ RUN git clone --depth 1 --branch ${EMONCMS_VERSION} https://github.com/emoncms/e
 # emoncms 12.2.5 and later escape this themselves: drop the patch with that upgrade
 COPY escape-process-badges.patch /tmp/
 RUN git -C /var/www/html apply /tmp/escape-process-badges.patch
+# Not fixed upstream as of 12.2.7
+COPY route-query-name.patch /tmp/
+RUN git -C /var/www/html apply /tmp/route-query-name.patch
 
 # Create data and log directories
 RUN mkdir -p /var/opt/emoncms/phpfina /var/opt/emoncms/phptimeseries /var/log/emoncms
