@@ -169,7 +169,7 @@ it look every 15 seconds for 15 minutes:
 ```
 
 evcc calls it on every event (connected, started, stopped, disconnected), not only on
-"disconnected". An unplug takes one to two minutes to get there. Drives that start
+"disconnected". An unplug takes up to about 70 seconds to get there. Drives that start
 elsewhere are not covered.
 
 ## First night, 2026-12-24
