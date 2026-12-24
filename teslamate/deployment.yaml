@@ -16,7 +16,7 @@ spec:
     spec:
       containers:
         - name: teslamate
-          image: dockerhub.vshn.net/teslamate/teslamate:4.5.0
+          image: dockerhub.vshn.net/teslamate/teslamate:4.6.0
           ports:
             - containerPort: 4000
               name: http
