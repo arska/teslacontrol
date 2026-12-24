@@ -22,6 +22,7 @@ data:
                 print(type(error).__name__, flush=True)  # the message could hold the key
                 body = b""
                 self.send_response(502)
+            self.send_header("Content-Type", "text/plain; version=0.0.4")  # Prometheus 3 requires it
             self.end_headers()
             self.wfile.write(body)
 
