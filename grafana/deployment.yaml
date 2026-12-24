@@ -67,7 +67,7 @@ spec:
               mountPath: /db
       containers:
         - name: grafana
-          image: dockerhub.vshn.net/teslamate/grafana:4.5.0
+          image: dockerhub.vshn.net/teslamate/grafana:4.6.0
           command: ["sh", "-c", "DATABASE_PASS=$(cat /db/pass) exec /run.sh"]
           volumeMounts:
             - name: db
