@@ -272,6 +272,13 @@ class PlugTest(unittest.TestCase):
         self.assertFalse(link.step(230, None, 0))
         self.assertTrue(link.plugged)
 
+    def test_a_look_cut_short_is_repeated(self):
+        link = self.silent()
+        link.step(210, None, 0, 2)
+        link.step(220, 0, 0)
+        self.assertFalse(link.step(230, None, 0))
+        self.assertTrue(link.step(1110, None, 0, 2))
+
     def test_asks_only_when_the_car_has_surely_stopped(self):
         """A question must never count as the master that keeps a car charging."""
         link = Link(0)
@@ -287,11 +294,13 @@ class PlugTest(unittest.TestCase):
         answer = bytes.fromhex("c0fdb413050200000000000000000000cec0fc")
         self.assertEqual(twc_guard.parse_plug(presence + answer, "1305"), 2)
         self.assertIsNone(twc_guard.parse_plug(presence, "1305"))
+        escaped = bytes.fromhex("c0fdb401090200000000000000000000dbdcc0fc")
+        self.assertEqual(twc_guard.parse_plug(escaped, "0109"), 2)
         self.assertIsNone(twc_guard.parse_plug(answer.replace(b"\x02", b"\x03"), "1305"))
 
 
 class LoopTest(unittest.TestCase):
-    def first_question(self, stop_works_from):
+    def first_question(self, stop_works_from=0, phases=lambda now: [1, 1, 1]):
         """Seconds until main() first asks, with an idle car and evcc off."""
         clock, asked = [0], []
 
@@ -307,7 +316,7 @@ class LoopTest(unittest.TestCase):
         env = dict.fromkeys(("IOTAWATT_URL", "EMONCMS_URL", "EMONCMS_KEY"), "x") | {"TWC_ID": "1305"}
         with mock.patch.dict("os.environ", env), mock.patch.multiple(
                 twc_guard, set_link=set_link, read_charger=lambda _: (9, 0.0),
-                read_phases=lambda _: [1, 1, 1], read_request=lambda *_: {"enable": 0},
+                read_phases=lambda _: phases(clock[0]), read_request=lambda *_: {"enable": 0},
                 offer_charger=mock.DEFAULT, post_status=mock.DEFAULT,
                 read_plug=lambda *_: asked.append(clock[0])), \
                 mock.patch("time.monotonic", lambda: clock[0]), mock.patch("time.sleep", sleep), \
@@ -316,10 +325,16 @@ class LoopTest(unittest.TestCase):
         return asked[0]
 
     def test_asks_two_minutes_after_the_stop(self):
-        self.assertEqual(self.first_question(stop_works_from=0), 140)
+        self.assertEqual(self.first_question(), 140)
 
     def test_counts_from_when_twcmanager_has_really_stopped(self):
         self.assertGreaterEqual(self.first_question(stop_works_from=300), 300 + 110)
+
+    def test_asks_only_with_room_for_a_car_that_is_still_there(self):
+        """The answer can start a look, and the car takes 6 A at 0 A."""
+        for full in ([29, 1, 1], None):
+            asked = self.first_question(phases=lambda now: full if now < 500 else [28, 1, 1])
+            self.assertEqual(asked, 500)
 
 
 class WantedTest(unittest.TestCase):

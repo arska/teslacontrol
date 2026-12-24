@@ -56,6 +56,7 @@ of questions. The layout is in
 So 2 only makes the guard talk again and look at 0 A for 20 s before it reports the
 car as gone. It does that at most every 15 minutes, and after a look that found the
 car only when 3 came in between, because each look can start the car for a moment.
+It asks only while every phase has room for the 6 A such a start takes.
 The two minutes are there because the car stops only after 60 s of silence, and a
 question in that time might keep it charging.
 

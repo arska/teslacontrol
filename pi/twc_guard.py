@@ -101,20 +101,18 @@ class Link:
         self.offer is what to send: 0 A while checking. State 0 means "no car" only
         at 0 A, with power on offer an idle car gives it too.
         """
-        looked = self.checking
         if state is not None and now - self.since >= LINK:
             if state or not self.offer:
                 self.plugged, self.checking = state != 0, False
             elif now >= self.recheck:
                 self.checking, self.recheck = True, now + RECHECK
-        if state is None and not offer and now - self.since >= LINK:
-            self.checking = False  # no answer to wait for, and only silence stops the car
-        if state is not None:
-            self.there = not looked
-        elif plug in (1, 3):
+        if self.checking and state is None and not offer and now - self.since >= LINK:
+            # no answer to wait for, and only silence stops the car
+            self.checking, self.there = False, True
+        if plug in (1, 3) or offer or not self.plugged:
             self.there = True
         elif plug is not None and self.there and now >= self.recheck:
-            self.checking, self.recheck = True, now + RECHECK
+            self.checking, self.recheck, self.there = True, now + RECHECK, False
         if self.checking:
             offer = 0
         # the car holds its last current for a minute of silence: lower it to 6 A first
@@ -174,6 +172,7 @@ def plug_question(twc):
 
 def parse_plug(data, twc):
     for message in data.split(b"\xc0"):
+        message = message.replace(b"\xdb\xdc", b"\xc0").replace(b"\xdb\xdd", b"\xdb")
         if (len(message) == 16 and message.startswith(bytes.fromhex("fdb4" + twc))
                 and sum(message[1:-1]) & 255 == message[-1]):
             return message[4]
@@ -247,10 +246,11 @@ def main():
     while True:
         now = time.monotonic()
         charger = attempt("charger", read_charger, twc) if link.talk else None
-        # last: TWCManager has really stopped
-        ask = last == (False, 0) and link.may_ask(now)
-        plug = attempt("plug", read_plug, "/dev/ttyUSB0", twc_id) if ask else None
         phases = attempt("IoTaWatt", read_phases, iotawatt)
+        # last: TWCManager has really stopped. Room: a car still there takes 6 A in a check
+        ask = (last == (False, 0) and link.may_ask(now)
+               and phases is not None and max(phases) + MIN <= FUSE)
+        plug = attempt("plug", read_plug, "/dev/ttyUSB0", twc_id) if ask else None
         request = attempt("emoncms", read_request, emoncms, headers)
         if request is not None:
             last_evcc = now
