@@ -22,7 +22,7 @@ spec:
       # password is new at every start and stored nowhere.
       initContainers:
         - name: read-only-user
-          image: dockerhub.vshn.net/library/postgres:17-alpine
+          image: dockerhub.vshn.net/library/postgres:19-alpine
           command:
             - sh
             - -ec
