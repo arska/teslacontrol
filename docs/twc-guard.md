@@ -52,11 +52,20 @@ of questions. The layout is in
 | plugged in, not charging | 3 |
 | unplugged | 2, within 10 s |
 | plugged in again | still 2, the charger blinks red 4 times |
+| plugged in while the guard talked, then off | mostly 2, for 40 minutes |
 
 So 2 only makes the guard talk again and look at 0 A for 20 s before it reports the
-car as gone. It does that at most every 15 minutes, and after a look that found the
-car only when 3 came in between, because each look can start the car for a moment.
-It asks only while every phase has room for the 6 A such a start takes.
+car as gone. Each look can start the car for a moment, so one that finds the car is the
+last until the next charge or until the car is gone. A look that was cut short is
+repeated after 15 minutes. The guard asks only while every phase has room for the 6 A
+such a start takes.
+
+**Known gap:** after a look that found the car, an unplug is missed until evcc next asks
+for power. Until 2026-12-24 a 3 in between allowed another look, and the car started a
+second time while it just stood there. The guard logs each change of the answer:
+`journalctl -u twc-guard | grep "plug state"`. The Pi keeps that log in memory, not on
+the SD card.
+
 The two minutes are there because the car stops only after 60 s of silence, and a
 question in that time might keep it charging.
 

@@ -96,7 +96,8 @@ class Link:
         """state is None while the charger is silent, plug is what it answers then.
 
         Without a master the charger reports 1 or 3 with a car and 2 once it is gone,
-        but stays at 2 when a car comes back. So 2 only starts a check.
+        but can also say 2 with a car. So 2 only starts a check, and one that finds the
+        car is the last until the next charge: each can start the car.
 
         self.offer is what to send: 0 A while checking. State 0 means "no car" only
         at 0 A, with power on offer an idle car gives it too.
@@ -109,9 +110,9 @@ class Link:
         if self.checking and state is None and not offer and now - self.since >= LINK:
             # no answer to wait for, and only silence stops the car
             self.checking, self.there = False, True
-        if plug in (1, 3) or offer or not self.plugged:
+        if offer or not self.plugged:
             self.there = True
-        elif plug is not None and self.there and now >= self.recheck:
+        elif plug not in (None, 1, 3) and self.there and now >= self.recheck:
             self.checking, self.recheck, self.there = True, now + RECHECK, False
         if self.checking:
             offer = 0
@@ -243,6 +244,7 @@ def main():
 
     guard, link = Guard(), Link(time.monotonic())
     wanted, last_evcc, last, renewed = 0, time.monotonic(), None, 0
+    last_plug = None
     while True:
         now = time.monotonic()
         charger = attempt("charger", read_charger, twc) if link.talk else None
@@ -251,6 +253,9 @@ def main():
         ask = (last == (False, 0) and link.may_ask(now)
                and phases is not None and max(phases) + MIN <= FUSE)
         plug = attempt("plug", read_plug, "/dev/ttyUSB0", twc_id) if ask else None
+        if plug not in (None, last_plug):
+            log.info("plug state %s", plug)
+            last_plug = plug
         request = attempt("emoncms", read_request, emoncms, headers)
         if request is not None:
             last_evcc = now
