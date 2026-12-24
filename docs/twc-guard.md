@@ -42,7 +42,23 @@ S85d:
   uses one.
 
 The guard keeps talking while no car is connected, so it sees a car being plugged
-in. Unplugging during silence goes unseen until the next charge starts.
+in. After two minutes of silence it asks the charger for its "plug state" every 10
+seconds. That offers no power: on 2026-12-24 the car stayed off through 15 minutes
+of questions. The layout is in
+[TWCProtocolMonitor](https://github.com/ukoda/TWCProtocolMonitor/blob/HEAD/Protocol.md).
+
+| Car, without a master | Plug state |
+|---|---|
+| plugged in, not charging | 3 |
+| unplugged | 2, within 10 s |
+| plugged in again | still 2, the charger blinks red 4 times |
+
+So 2 only makes the guard talk again and look at 0 A for 20 s before it reports the
+car as gone. It does that at most every 15 minutes, and after a look that found the
+car only when 3 came in between, because each look can start the car for a moment.
+It asks only while every phase has room for the 6 A such a start takes.
+The two minutes are there because the car stops only after 60 s of silence, and a
+question in that time might keep it charging.
 
 The guard trusts the charger's state only 20 s after linking or a new offer.
 State 0 means "no car" only at 0 A, measured on 2026-12-24:
@@ -78,7 +94,11 @@ sudo systemctl enable --now twc-guard
 IOTAWATT_URL=http://192.168.88.23
 EMONCMS_URL=https://emoncms.aukia.com
 EMONCMS_KEY=<emoncms read & write key>
+TWC_ID=<the charger's 4 digits, "TWC 1234" in the log of twcmanager>
 ```
+
+The guard does not start without all four, and then nothing charges. So add a new one
+before installing a script that needs it.
 
 TWCManager must be set to "Do not charge" outside its schedule
 (`nonScheduledAction` 2) and must have no schedule of its own (`scheduledAmpsMax`
@@ -133,6 +153,24 @@ maxcurrent:   # same source, uri, method and headers
 Also needed: tariff `nordpool`, region `FI`; default mode "smart"; a repeating
 plan on the vehicle. In the car: scheduled charging off, or it waits for its own
 start time, and the current at 16 A, because the lower of the two limits counts.
+
+## TeslaMate
+
+TeslaMate looks at an idle car only every 21 minutes, so it misses the start of
+many drives. evcc's config therefore has a second notification service, which makes
+it look every 15 seconds for 15 minutes:
+
+```yaml
+- type: custom
+  send:
+    source: http
+    uri: http://teslamate:4000/api/car/2/logging/resume
+    method: PUT
+```
+
+evcc calls it on every event (connected, started, stopped, disconnected), not only on
+"disconnected". An unplug takes one to two minutes to get there. Drives that start
+elsewhere are not covered.
 
 ## First night, 2026-12-24
 

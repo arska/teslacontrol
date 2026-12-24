@@ -6,13 +6,16 @@ from emoncms, and give TWCManager the lower of that and what the fullest phase
 has left. Needs neither Tesla nor the internet: see docs/twc-guard.md.
 
 A Gen2 Wall Connector takes 0 A as 6 A, only silence on RS485 stops the car. So
-"off" with a car plugged in means stopping TWCManager.
+"off" with a car plugged in means stopping TWCManager. Meanwhile the guard itself
+asks the charger whether the car is still there, which offers no power.
 """
 import json
 import logging
 import math
 import os
+import select
 import subprocess
+import termios
 import time
 import urllib.parse
 import urllib.request
@@ -25,6 +28,7 @@ HOLD = 900  # s before restarting: the car refuses after a few stops in a sessio
 LEASE = 90  # s until TWCManager falls back to 0 A unless this script renews
 LINK = 20  # s after linking or a new offer until the state tells whether a car is there
 RECHECK = 900  # s between checks at 0 A whether an idle car is still there
+QUIET = 120  # s of silence before asking for the plug: the car stops after 60
 EVCC_LOST = 900  # s without evcc before charging at night on our own
 NIGHT = range(0, 7)  # local hours for that
 
@@ -83,9 +87,16 @@ class Link:
         self.talk, self.since, self.plugged = True, now, None  # not known yet
         self.offer = 0
         self.checking, self.recheck = False, float("-inf")
+        self.there = True  # whether 2 would be news: not after a look that found the car
 
-    def step(self, now, state, offer):
-        """state is None while the charger is silent. Unplugging then goes unseen.
+    def may_ask(self, now):
+        return not self.talk and now - self.since >= QUIET
+
+    def step(self, now, state, offer, plug=None):
+        """state is None while the charger is silent, plug is what it answers then.
+
+        Without a master the charger reports 1 or 3 with a car and 2 once it is gone,
+        but stays at 2 when a car comes back. So 2 only starts a check.
 
         self.offer is what to send: 0 A while checking. State 0 means "no car" only
         at 0 A, with power on offer an idle car gives it too.
@@ -95,13 +106,18 @@ class Link:
                 self.plugged, self.checking = state != 0, False
             elif now >= self.recheck:
                 self.checking, self.recheck = True, now + RECHECK
-        if state is None and not offer:
-            self.checking = False  # no answer to wait for, and only silence stops the car
+        if self.checking and state is None and not offer and now - self.since >= LINK:
+            # no answer to wait for, and only silence stops the car
+            self.checking, self.there = False, True
+        if plug in (1, 3) or offer or not self.plugged:
+            self.there = True
+        elif plug is not None and self.there and now >= self.recheck:
+            self.checking, self.recheck, self.there = True, now + RECHECK, False
         if self.checking:
             offer = 0
         # the car holds its last current for a minute of silence: lower it to 6 A first
         talk = self.checking or bool(offer or self.offer) or not self.plugged
-        if offer != self.offer or talk and not self.talk:
+        if offer != self.offer or talk != self.talk:
             self.since = now
         self.offer, self.talk = offer, talk
         return talk
@@ -146,6 +162,41 @@ def read_charger(url):
     return None
 
 
+def plug_question(twc):
+    """The charger's "plug state" question: github.com/ukoda/TWCProtocolMonitor."""
+    message = bytes.fromhex("fbb47777" + twc) + bytes(9)
+    message += bytes([sum(message[1:]) & 255])
+    message = message.replace(b"\xdb", b"\xdb\xdd").replace(b"\xc0", b"\xdb\xdc")
+    return b"\xc0" + message + b"\xc0\xfe"
+
+
+def parse_plug(data, twc):
+    for message in data.split(b"\xc0"):
+        message = message.replace(b"\xdb\xdc", b"\xc0").replace(b"\xdb\xdd", b"\xdb")
+        if (len(message) == 16 and message.startswith(bytes.fromhex("fdb4" + twc))
+                and sum(message[1:-1]) & 255 == message[-1]):
+            return message[4]
+    return None
+
+
+def read_plug(port, twc):
+    """Ask past TWCManager, so only while it is stopped."""
+    fd = os.open(port, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+    try:
+        mode = termios.CS8 | termios.CREAD | termios.CLOCAL
+        chars = termios.tcgetattr(fd)[6]
+        termios.tcsetattr(fd, termios.TCSANOW, [0, 0, mode, 0, termios.B9600, termios.B9600, chars])
+        termios.tcflush(fd, termios.TCIOFLUSH)
+        os.write(fd, plug_question(twc))
+        data, end = b"", time.monotonic() + 1  # it answers within half a second
+        while (left := end - time.monotonic()) > 0:
+            if select.select([fd], [], [], left)[0]:
+                data += os.read(fd, 512)
+        return parse_plug(data, twc)
+    finally:
+        os.close(fd)
+
+
 def offer_charger(url, amps):
     if amps:
         body = json.dumps({"chargeNowRate": amps, "chargeNowDuration": LEASE}).encode()
@@ -186,6 +237,7 @@ def main():
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     iotawatt = os.environ["IOTAWATT_URL"]
     twc = os.environ.get("TWCMANAGER_URL", "http://127.0.0.1:8080")
+    twc_id = os.environ["TWC_ID"]
     emoncms = os.environ["EMONCMS_URL"]
     headers = {"Authorization": "Bearer " + os.environ["EMONCMS_KEY"]}
 
@@ -195,6 +247,10 @@ def main():
         now = time.monotonic()
         charger = attempt("charger", read_charger, twc) if link.talk else None
         phases = attempt("IoTaWatt", read_phases, iotawatt)
+        # last: TWCManager has really stopped. Room: a car still there takes 6 A in a check
+        ask = (last == (False, 0) and link.may_ask(now)
+               and phases is not None and max(phases) + MIN <= FUSE)
+        plug = attempt("plug", read_plug, "/dev/ttyUSB0", twc_id) if ask else None
         request = attempt("emoncms", read_request, emoncms, headers)
         if request is not None:
             last_evcc = now
@@ -203,7 +259,7 @@ def main():
 
         state, car = charger or (0, 0)
         offer = guard.step(now, phases, car, wanted)
-        talk = link.step(now, charger and state, offer)
+        talk = link.step(now, charger and state, offer, plug)
         offer = link.offer
         if (talk, offer) != last:
             log.info("offer %s A%s (evcc %s A, phases %s, car %s A)", offer,
@@ -216,6 +272,8 @@ def main():
                 last, renewed = (talk, offer), now
             except Exception as error:  # TWCManager needs a few seconds to start
                 log.warning("TWCManager: %s", error)
+                if not talk:
+                    link.since = now  # not silent yet
         letter = car_status(link.plugged, car)
         if letter and (charger or not talk):
             status = {"status": "ABC".index(letter), "state": state,
