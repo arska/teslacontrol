@@ -215,6 +215,81 @@ class LinkTest(unittest.TestCase):
         self.assertTrue(link.plugged)
 
 
+class PlugTest(unittest.TestCase):
+    """Answers while silent, measured on 2026-12-24: 3 with a car, 2 once it is gone."""
+
+    def silent(self):
+        link = Link(0)
+        link.step(30, 9, 0)
+        self.assertFalse(link.step(200, None, 0, 3))
+        return link
+
+    def test_unplugging_while_silent_is_reported_after_a_look(self):
+        link = self.silent()
+        self.assertTrue(link.step(210, None, 0, 2))
+        self.assertTrue(link.step(220, None, 0))  # TWCManager still starts
+        self.assertTrue(link.plugged)
+        self.assertTrue(link.step(230, 0, 0))
+        self.assertFalse(link.plugged)
+
+    def test_a_car_that_is_still_there_is_not_reported_and_stays_off(self):
+        link = self.silent()
+        link.step(210, None, 0, 2)
+        self.assertFalse(link.step(230, 9, 0))
+        self.assertTrue(link.plugged)
+
+    def test_no_answer_changes_nothing(self):
+        link = self.silent()
+        self.assertFalse(link.step(210, None, 0, None))
+        self.assertTrue(link.plugged)
+
+    def test_unplugging_right_after_the_stop_is_seen_at_the_first_answer(self):
+        link = Link(0)
+        link.step(30, 9, 0)
+        self.assertTrue(link.step(150, None, 0, 2))
+
+    def test_after_a_look_found_the_car_only_a_change_counts(self):
+        """Otherwise a charger stuck at 2 would start the car every 15 minutes."""
+        link = self.silent()
+        link.step(210, None, 0, 2)
+        self.assertFalse(link.step(230, 9, 0))
+        self.assertFalse(link.step(2000, None, 0, 2))
+        link.step(2010, None, 0, 3)
+        self.assertTrue(link.step(2020, None, 0, 2))
+
+    def test_looks_at_most_every_15_minutes(self):
+        """Each look can start the car, which refuses after a few stops."""
+        link = self.silent()
+        link.step(210, None, 0, 2)
+        link.step(230, 9, 0)
+        link.step(400, None, 0, 3)
+        self.assertFalse(link.step(410, None, 0, 2))
+        self.assertTrue(link.step(1110, None, 0, 2))
+
+    def test_goes_silent_again_when_the_charger_does_not_answer_the_look(self):
+        link = self.silent()
+        link.step(210, None, 0, 2)
+        self.assertFalse(link.step(230, None, 0))
+        self.assertTrue(link.plugged)
+
+    def test_asks_only_when_the_car_has_surely_stopped(self):
+        """A question must never count as the master that keeps a car charging."""
+        link = Link(0)
+        self.assertFalse(link.may_ask(500))
+        link.step(30, 9, 0)
+        self.assertFalse(link.may_ask(140))
+        self.assertTrue(link.may_ask(150))
+
+    def test_messages_as_seen_on_the_wire(self):
+        self.assertEqual(twc_guard.plug_question("1305").hex(),
+                         "c0fbb477771305000000000000000000bac0fe")
+        presence = bytes.fromhex("c0fde213054d0c800000000000000000d3c0f8")
+        answer = bytes.fromhex("c0fdb413050200000000000000000000cec0fc")
+        self.assertEqual(twc_guard.parse_plug(presence + answer, "1305"), 2)
+        self.assertIsNone(twc_guard.parse_plug(presence, "1305"))
+        self.assertIsNone(twc_guard.parse_plug(answer.replace(b"\x02", b"\x03"), "1305"))
+
+
 class WantedTest(unittest.TestCase):
     def test_follows_evcc(self):
         self.assertEqual(wanted_amps({"enable": 1, "maxcurrent": 10}, 0, 12), 10)
