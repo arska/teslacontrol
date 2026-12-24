@@ -26,7 +26,8 @@ spec:
             # Only what the IoTaWatt, the Pi and Home Assistant call. No pages: these
             # paths also work over plain HTTP. emoncms still requires an API key.
             - --skip-auth-route=GET=^/input/(get|list\.json)(\?|$)
-            - --skip-auth-route=POST=^/input/(bulk|post)(\?|$)
+            # The IoTaWatt sends POST to /input/get, but only after a restart
+            - --skip-auth-route=POST=^/input/(bulk|get|post)(\?|$)
             - --skip-auth-route=GET=^/feed/list\.json(\?|$)
             - --skip-auth-route=GET=^/user/getuuid\.json(\?|$)
           ports:
