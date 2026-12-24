@@ -42,32 +42,32 @@ S85d:
   uses one.
 
 The guard keeps talking while no car is connected, so it sees a car being plugged
-in. After two minutes of silence it asks the charger for its "plug state" every 10
-seconds. That offers no power: on 2026-12-24 the car stayed off through 15 minutes
-of questions. The layout is in
-[TWCProtocolMonitor](https://github.com/ukoda/TWCProtocolMonitor/blob/HEAD/Protocol.md).
+in.
 
-| Car, without a master | Plug state |
-|---|---|
-| plugged in, not charging | 3 |
-| unplugged | 2, within 10 s |
-| plugged in again | still 2, the charger blinks red 4 times |
-| plugged in while the guard talked, then off | mostly 2, for 40 minutes |
+**A car that has finished keeps 6 A on offer.** Once the car has taken nothing for 5
+minutes although it could, silence is not needed to stop it. So the guard keeps talking
+after evcc switches off, and sees an unplug: usually within a minute, at most 15 minutes
+after the last look at 0 A. When the car wants
+power again (preheating, a higher limit) or a phase has no room for 6 A, the guard goes
+silent as usual, until evcc next asks for power. On 2026-12-24 the finished car stood
+like this for two hours: the state was 3, once 0, and the look at 0 A found the car.
 
-So 2 only makes the guard talk again and look at 0 A for 20 s before it reports the
-car as gone. Each look can start the car for a moment, so one that finds the car is the
-last until the next charge or until the car is gone. A look that was cut short is
-repeated after 15 minutes. The guard asks only while every phase has room for the 6 A
-such a start takes.
+**Known gap:** while the guard is silent, an unplug is missed until evcc next asks for
+power. That is a car that evcc stopped, or that waits for cheap hours. The charger does
+answer a "plug state" question then, but not usefully: on 2026-12-24 it changed between
+3 and 2 every few minutes for hours, with the car standing there.
+[TWCProtocolMonitor](https://github.com/ukoda/TWCProtocolMonitor/blob/HEAD/Protocol.md)
+calls 3 "plugged in, not charging", 2 "error" and 0 "unplugged". The guard asks after
+two minutes of silence (a question before the car has stopped might keep it charging)
+and only records the answer.
 
-**Known gap:** after a look that found the car, an unplug is missed until evcc next asks
-for power. Until 2026-12-24 a 3 in between allowed another look, and the car started a
-second time while it just stood there. The guard logs each change of the answer:
-`journalctl -u twc-guard | grep "plug state"`. The Pi keeps that log in memory, not on
-the SD card.
+**No other way to stop was found.** The charger has a stop command (`FC B2`), but it
+opens the contactor without telling the car. TWCManager's docs and
+[others](https://github.com/jnicolson/esphome-twc-controller/issues/14) report that a
+Tesla then charges only after it was plugged in again. Not tried here.
 
-The two minutes are there because the car stops only after 60 s of silence, and a
-question in that time might keep it charging.
+emoncms gets `status` (0 no car, 1 car, 2 charging), `state`, `offer`, `car` and `plug`
+as inputs of the node `twc`.
 
 The guard trusts the charger's state only 20 s after linking or a new offer.
 State 0 means "no car" only at 0 A, measured on 2026-12-24:
@@ -178,12 +178,9 @@ it look every 15 seconds for 15 minutes:
 ```
 
 evcc calls it on every event (connected, started, stopped, disconnected), not only on
-"disconnected". While charging has been off
-for two minutes or more, an unplug takes up to about 70 seconds to get there: 10 until
-the guard asks, 20 to 30 for its check, 30 for evcc. Right after a stop, the two minutes
-of silence come on top. With power on offer and an idle car it can take 15 minutes, see
-above. Drives that start
-elsewhere are not covered.
+"disconnected". An unplug usually gets there within about 70 seconds: 10 until the guard
+reads the state, 20 to 30 for its look, 30 for evcc. While the guard is silent it does not
+get there at all, see "Known gap" above. Drives that start elsewhere are not covered.
 
 ## First night, 2026-12-24
 

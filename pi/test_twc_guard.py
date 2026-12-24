@@ -215,66 +215,76 @@ class LinkTest(unittest.TestCase):
         self.assertTrue(link.plugged)
 
 
-class PlugTest(unittest.TestCase):
-    """Answers while silent, measured on 2026-12-24: 3 with a car, 2 once it is gone."""
+class FinishedTest(unittest.TestCase):
+    """A car that stopped by itself takes no power, so there is no need to go silent."""
 
-    def silent(self):
+    def finished(self):
         link = Link(0)
-        link.step(30, 9, 0)
-        self.assertFalse(link.step(200, None, 0, 3))
+        link.step(30, 1, 16, car=16)
+        link.step(1000, 3, 16, car=0)
+        link.step(1300, 3, 16, car=0)
         return link
 
-    def test_unplugging_while_silent_is_reported_after_a_look(self):
-        link = self.silent()
-        self.assertTrue(link.step(210, None, 0, 2))
-        self.assertTrue(link.step(220, None, 0))  # TWCManager still starts
-        self.assertTrue(link.plugged)
-        self.assertTrue(link.step(230, 0, 0))
-        self.assertFalse(link.plugged)
+    def test_keeps_6_a_on_offer_when_evcc_stops(self):
+        link = self.finished()
+        self.assertTrue(link.step(1310, 3, 0, car=0, room=True))
+        self.assertEqual((link.plugged, link.offer), (True, 6))
+        self.assertTrue(link.step(9000, 3, 0, car=0, room=True))
+        self.assertEqual((link.plugged, link.offer), (True, 6))
 
-    def test_a_car_that_is_still_there_is_not_reported_and_stays_off(self):
-        link = self.silent()
-        link.step(210, None, 0, 2)
-        self.assertFalse(link.step(230, 9, 0))
-        self.assertTrue(link.plugged)
+    def test_goes_silent_when_the_car_wants_power_again(self):
+        link = self.finished()
+        link.step(1310, 3, 0, car=0, room=True)
+        link.step(2000, 1, 0, car=5, room=True)
+        self.assertEqual(link.offer, 0)
+        self.assertFalse(link.step(2010, 1, 0, car=5, room=True))
+        self.assertFalse(link.step(3000, None, 0, room=True))
 
-    def test_no_answer_changes_nothing(self):
-        link = self.silent()
-        self.assertFalse(link.step(210, None, 0, None))
-        self.assertTrue(link.plugged)
-
-    def test_unplugging_right_after_the_stop_is_seen_at_the_first_answer(self):
+    def test_a_car_that_evcc_stops_goes_silent(self):
         link = Link(0)
-        link.step(30, 9, 0)
-        self.assertTrue(link.step(150, None, 0, 2))
+        link.step(30, 1, 16, car=16)
+        link.step(2000, 1, 0, car=16, room=True)
+        self.assertEqual(link.offer, 0)
+        self.assertFalse(link.step(2010, 9, 0, car=0, room=True))
 
-    def test_after_a_look_found_the_car_2_counts_only_after_the_next_charge(self):
-        """The answer can change with the car still there, and each look starts the car,
-        which refuses after a few stops."""
-        link = self.silent()
-        link.step(210, None, 0, 2)
-        self.assertFalse(link.step(230, 9, 0))
-        self.assertFalse(link.step(2000, None, 0, 2))
-        link.step(2010, None, 0, 3)
-        self.assertFalse(link.step(2020, None, 0, 2))
-        link.step(3000, None, 6)
-        link.step(4000, 9, 0)
-        link.step(4010, 9, 0)
-        self.assertTrue(link.step(4200, None, 0, 2))
+    def test_a_short_pause_is_not_finished(self):
+        link = Link(0)
+        link.step(30, 1, 16, car=16)
+        link.step(1000, 3, 16, car=0)
+        link.step(1290, 3, 0, car=0, room=True)
+        self.assertEqual(link.offer, 0)
 
-    def test_goes_silent_again_when_the_charger_does_not_answer_the_look(self):
-        link = self.silent()
-        link.step(210, None, 0, 2)
-        self.assertFalse(link.step(230, None, 0))
-        self.assertTrue(link.plugged)
+    def test_goes_silent_and_stays_so_without_room_under_the_fuse(self):
+        link = self.finished()
+        link.step(1310, 3, 0, car=0, room=True)
+        link.step(1320, 3, 0, car=0, room=False)
+        self.assertFalse(link.step(1330, 3, 0, car=0, room=False))
+        self.assertFalse(link.step(1340, None, 0, room=True))
 
-    def test_a_look_cut_short_is_repeated(self):
-        link = self.silent()
-        link.step(210, None, 0, 2)
-        link.step(220, 0, 0)
-        self.assertFalse(link.step(230, None, 0))
-        self.assertFalse(link.step(1100, None, 0, 2))
-        self.assertTrue(link.step(1110, None, 0, 2))
+    def test_reports_the_unplug_after_a_look_and_offers_nothing_then(self):
+        link = self.finished()
+        link.step(1310, 3, 0, car=0, room=True)
+        link.step(2000, 0, 0, car=0, room=True)
+        self.assertEqual((link.plugged, link.offer), (True, 0))
+        self.assertTrue(link.step(2020, 0, 0, car=0, room=True))
+        self.assertEqual((link.plugged, link.offer), (False, 0))
+
+    def test_a_look_that_finds_the_car_offers_power_again(self):
+        link = self.finished()
+        link.step(1310, 3, 0, car=0, room=True)
+        link.step(2000, 0, 0, car=0, room=True)
+        link.step(2020, 9, 0, car=0, room=True)
+        self.assertEqual((link.plugged, link.offer), (True, 6))
+
+    def test_a_charger_without_answer_changes_nothing(self):
+        link = self.finished()
+        link.step(1310, 3, 0, car=0, room=True)
+        self.assertTrue(link.step(1320, None, 0, room=True))
+        self.assertEqual(link.offer, 6)
+
+
+class PlugTest(unittest.TestCase):
+    """The question while silent, only recorded: 2 means "error", with or without a car."""
 
     def test_asks_only_when_the_car_has_surely_stopped(self):
         """A question must never count as the master that keeps a car charging."""
@@ -297,9 +307,9 @@ class PlugTest(unittest.TestCase):
 
 
 class LoopTest(unittest.TestCase):
-    def first_question(self, stop_works_from=0, phases=lambda now: [1, 1, 1], answers=(None,)):
+    def first_question(self, stop_works_from=0, answers=(None,)):
         """Seconds until main() first asks, with an idle car and evcc off."""
-        clock, asked = [0], []
+        clock, asked, self.posted = [0], [], []
 
         def read_plug(*_):
             asked.append(clock[0])
@@ -317,8 +327,8 @@ class LoopTest(unittest.TestCase):
         env = dict.fromkeys(("IOTAWATT_URL", "EMONCMS_URL", "EMONCMS_KEY"), "x") | {"TWC_ID": "1305"}
         with mock.patch.dict("os.environ", env), mock.patch.multiple(
                 twc_guard, set_link=set_link, read_charger=lambda _: (9, 0.0),
-                read_phases=lambda _: phases(clock[0]), read_request=lambda *_: {"enable": 0},
-                offer_charger=mock.DEFAULT, post_status=mock.DEFAULT,
+                read_phases=lambda _: [1, 1, 1], read_request=lambda *_: {"enable": 0},
+                offer_charger=mock.DEFAULT, post_status=lambda *args: self.posted.append(args[-1].get("plug")),
                 read_plug=read_plug), \
                 mock.patch("time.monotonic", lambda: clock[0]), mock.patch("time.sleep", sleep), \
                 self.assertRaises(KeyboardInterrupt):
@@ -331,11 +341,13 @@ class LoopTest(unittest.TestCase):
     def test_counts_from_when_twcmanager_has_really_stopped(self):
         self.assertGreaterEqual(self.first_question(stop_works_from=300), 300 + 110)
 
-    def test_asks_only_with_room_for_a_car_that_is_still_there(self):
-        """The answer can start a look, and the car takes 6 A at 0 A."""
-        for full in ([29, 1, 1], None):
-            asked = self.first_question(phases=lambda now: full if now < 500 else [28, 1, 1])
-            self.assertEqual(asked, 500)
+    def test_an_answer_never_makes_it_talk(self):
+        """It would start the car for a moment."""
+        with self.assertLogs("twc-guard") as logs:
+            self.first_question(answers=(3, 2, 2, 0, 2))
+        self.assertEqual([m for m in logs.output if "offer" in m][-1].count("silent"), 1)
+        self.assertEqual(self.posted[-1], 2)
+        self.assertEqual(self.posted.count(None), len(self.posted) - 5)
 
     def test_logs_the_plug_state_only_when_it_changes(self):
         """It asks every 10 s: a line each time would fill the log."""
