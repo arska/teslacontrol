@@ -169,7 +169,11 @@ it look every 15 seconds for 15 minutes:
 ```
 
 evcc calls it on every event (connected, started, stopped, disconnected), not only on
-"disconnected". An unplug takes up to about 70 seconds to get there. Drives that start
+"disconnected". While charging has been off
+for two minutes or more, an unplug takes up to about 70 seconds to get there: 10 until
+the guard asks, 20 to 30 for its check, 30 for evcc. Right after a stop, the two minutes
+of silence come on top. With power on offer and an idle car it can take 15 minutes, see
+above. Drives that start
 elsewhere are not covered.
 
 ## First night, 2026-12-24
