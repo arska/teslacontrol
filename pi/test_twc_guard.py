@@ -290,6 +290,38 @@ class PlugTest(unittest.TestCase):
         self.assertIsNone(twc_guard.parse_plug(answer.replace(b"\x02", b"\x03"), "1305"))
 
 
+class LoopTest(unittest.TestCase):
+    def first_question(self, stop_works_from):
+        """Seconds until main() first asks, with an idle car and evcc off."""
+        clock, asked = [0], []
+
+        def set_link(talk):
+            if not talk and clock[0] < stop_works_from:
+                raise OSError("still running")
+
+        def sleep(_):
+            clock[0] += 10
+            if asked or clock[0] > 1000:
+                raise KeyboardInterrupt
+
+        env = dict.fromkeys(("IOTAWATT_URL", "EMONCMS_URL", "EMONCMS_KEY"), "x") | {"TWC_ID": "1305"}
+        with mock.patch.dict("os.environ", env), mock.patch.multiple(
+                twc_guard, set_link=set_link, read_charger=lambda _: (9, 0.0),
+                read_phases=lambda _: [1, 1, 1], read_request=lambda *_: {"enable": 0},
+                offer_charger=mock.DEFAULT, post_status=mock.DEFAULT,
+                read_plug=lambda *_: asked.append(clock[0])), \
+                mock.patch("time.monotonic", lambda: clock[0]), mock.patch("time.sleep", sleep), \
+                self.assertRaises(KeyboardInterrupt):
+            twc_guard.main()
+        return asked[0]
+
+    def test_asks_two_minutes_after_the_stop(self):
+        self.assertEqual(self.first_question(stop_works_from=0), 140)
+
+    def test_counts_from_when_twcmanager_has_really_stopped(self):
+        self.assertGreaterEqual(self.first_question(stop_works_from=300), 300 + 110)
+
+
 class WantedTest(unittest.TestCase):
     def test_follows_evcc(self):
         self.assertEqual(wanted_amps({"enable": 1, "maxcurrent": 10}, 0, 12), 10)

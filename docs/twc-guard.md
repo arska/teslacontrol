@@ -96,6 +96,9 @@ EMONCMS_KEY=<emoncms read & write key>
 TWC_ID=<the charger's 4 digits, "TWC 1234" in the log of twcmanager>
 ```
 
+The guard does not start without all four, and then nothing charges. So add a new one
+before installing a script that needs it.
+
 TWCManager must be set to "Do not charge" outside its schedule
 (`nonScheduledAction` 2) and must have no schedule of its own (`scheduledAmpsMax`
 0). Otherwise it may offer more than the guard allows.
