@@ -23,6 +23,7 @@ STEADY = 60  # s a change must last before the offer rises or charging stops
 HOLD = 900  # s before restarting: the car refuses after a few stops in a session
 LEASE = 90  # s until TWCManager falls back to 0 A unless this script renews
 LINK = 20  # s after linking or a new offer until the state tells whether a car is there
+RECHECK = 900  # s between checks at 0 A whether an idle car is still there
 EVCC_LOST = 900  # s without evcc before charging at night on our own
 NIGHT = range(0, 7)  # local hours for that
 
@@ -80,13 +81,25 @@ class Link:
     def __init__(self, now):
         self.talk, self.since, self.plugged = True, now, None  # not known yet
         self.offer = 0
+        self.checking, self.recheck = False, float("-inf")
 
     def step(self, now, state, offer):
-        """state is None while the charger is silent. Unplugging then goes unseen."""
+        """state is None while the charger is silent. Unplugging then goes unseen.
+
+        self.offer is what to send: 0 A while checking. State 0 means "no car" only
+        at 0 A, with power on offer an idle car gives it too.
+        """
         if state is not None and now - self.since >= LINK:
-            self.plugged = state != 0
+            if state or not self.offer:
+                self.plugged, self.checking = state != 0, False
+            elif now >= self.recheck:
+                self.checking, self.recheck = True, now + RECHECK
+        if state is None and not offer:
+            self.checking = False  # no answer to wait for, and only silence stops the car
+        if self.checking:
+            offer = 0
         # the car holds its last current for a minute of silence: lower it to 6 A first
-        talk = bool(offer or self.offer) or not self.plugged
+        talk = self.checking or bool(offer or self.offer) or not self.plugged
         if offer != self.offer or talk and not self.talk:
             self.since = now
         self.offer, self.talk = offer, talk
@@ -187,6 +200,7 @@ def main():
         state, car = charger or (0, 0)
         offer = guard.step(now, phases, car, wanted)
         talk = link.step(now, charger and state, offer)
+        offer = link.offer
         if (talk, offer) != last:
             log.info("offer %s A%s (evcc %s A, phases %s, car %s A)", offer,
                      "" if talk else ", silent", wanted, phases, car)

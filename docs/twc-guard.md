@@ -43,9 +43,19 @@ S85d:
 The guard keeps talking while no car is connected, so it sees a car being plugged
 in. Unplugging during silence goes unseen until the next charge starts.
 
-The charger answers state 9 for some seconds after linking or a new offer, with
-or without a car. The guard therefore trusts the state only after 20 s. evcc can
-only load the car while Tesla answers. If evcc restarts while Tesla refuses, the
+The guard trusts the charger's state only 20 s after linking or a new offer.
+State 0 means "no car" only at 0 A, measured on 2026-12-24:
+
+| Car | 6 A or more on offer | 0 A on offer |
+|---|---|---|
+| plugged in, not charging | 9, then 0 after 12 s | 9 after 3 s |
+| unplugged | 0 | 0 |
+
+So when state 0 comes while power is on offer, the guard offers 0 A for 20 s and
+looks again before it tells evcc that the car is gone. While the state stays 0, it
+repeats that every 15 minutes, so a later unplug shows up within that time.
+
+evcc can only load the car while Tesla answers. If evcc restarts while Tesla refuses, the
 plan is gone and "smart" never charges until the next restart.
 
 ## Install on the Pi
@@ -103,8 +113,12 @@ Also needed: tariff `nordpool`, region `FI`; default mode "smart"; a repeating
 plan on the vehicle. In the car: scheduled charging off, or it waits for its own
 start time, and the current at 16 A, because the lower of the two limits counts.
 
+## First night, 2026-12-24
+
+evcc started the car after almost 6 hours of silence and charged 13.5 kWh at
+8.1 cents/kWh. At 04:12 a big load pushed phase 1 to 38 A. The guard lowered the
+car from 16 to 10 A, and the phase was back at 33 A in the next 10 s reading.
+
 ## Not tested yet
 
-- Whether the car still starts after hours of silence, or after a third stop.
-- The current when the water heater or the spa switches on while the car charges.
-- The whole way through the real evcc and emoncms.
+- Whether the car still starts after a third stop in one session.

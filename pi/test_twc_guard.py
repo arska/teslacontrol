@@ -130,24 +130,86 @@ class LinkTest(unittest.TestCase):
         self.assertTrue(link.step(40, 1, 0))
         self.assertFalse(link.step(50, 9, 0))
 
-    def test_state_9_after_a_new_offer_is_no_car(self):
-        """It answers 9 for a few seconds then, seen in a loop on 2026-12-23."""
+    def test_ignores_the_state_right_after_a_new_offer(self):
         link = Link(0)
         link.step(30, 0, 0)
         link.step(40, 0, 16)
         link.step(50, 9, 16)
-        link.step(70, 0, 0)
-        self.assertTrue(link.step(80, 9, 0))
         self.assertFalse(link.plugged)
 
-    def test_ignores_state_0_right_after_linking(self):
+    def test_idle_car_is_not_reported_as_unplugged(self):
+        """The charger answers 0 for an idle car while power is offered, 9 at 0 A."""
         link = Link(0)
-        link.step(30, 9, 0)
-        link.step(40, None, 16)
-        link.step(50, 0, 16)
-        self.assertTrue(link.plugged)
+        link.step(30, 3, 16)
+        link.step(60, 3, 16)
+        self.assertTrue(link.step(70, 0, 16))
+        self.assertEqual((link.plugged, link.offer), (True, 0))
+        self.assertTrue(link.step(80, 9, 16))
+        self.assertEqual((link.plugged, link.offer), (True, 0))
+        self.assertTrue(link.step(90, 9, 16))
+        self.assertEqual((link.plugged, link.offer), (True, 16))
+        link.step(120, 0, 16)
+        self.assertEqual((link.plugged, link.offer), (True, 16))
+
+    def test_unplugged_car_is_reported_after_the_check(self):
+        link = Link(0)
+        link.step(30, 3, 16)
+        link.step(60, 3, 16)
+        link.step(70, 0, 16)
         link.step(80, 0, 16)
+        self.assertTrue(link.plugged)
+        self.assertTrue(link.step(90, 0, 16))
+        self.assertEqual((link.plugged, link.offer), (False, 16))
+
+    def test_checks_an_idle_car_again_later(self):
+        link = Link(0)
+        link.step(30, 3, 16)
+        link.step(60, 3, 16)
+        link.step(70, 0, 16)
+        link.step(90, 9, 16)
+        link.step(960, 0, 16)
+        self.assertEqual(link.offer, 16)
+        link.step(970, 0, 16)
+        self.assertEqual(link.offer, 0)
+        link.step(990, 0, 16)
         self.assertFalse(link.plugged)
+
+    def test_charger_lost_during_the_check_keeps_the_car_until_it_answers(self):
+        link = Link(0)
+        link.step(30, 3, 16)
+        link.step(60, 3, 16)
+        link.step(70, 0, 16)
+        self.assertTrue(link.step(90, None, 16))
+        self.assertTrue(link.plugged)
+        link.step(100, 9, 16)
+        self.assertEqual((link.plugged, link.offer), (True, 16))
+
+    def test_stop_with_the_charger_lost_during_the_check_goes_silent(self):
+        link = Link(0)
+        link.step(30, 3, 16)
+        link.step(60, 3, 16)
+        link.step(70, 0, 16)
+        link.step(80, None, 16)
+        self.assertFalse(link.step(90, None, 0))
+
+    def test_finds_an_idle_car_it_took_for_unplugged(self):
+        link = Link(0)
+        link.step(30, 0, 0)
+        link.step(40, 0, 16)
+        link.step(50, 9, 16)
+        link.step(60, 0, 16)
+        self.assertEqual((link.plugged, link.offer), (False, 0))
+        link.step(80, 9, 16)
+        self.assertEqual((link.plugged, link.offer), (True, 16))
+
+    def test_evcc_stopping_during_the_check_ends_in_silence(self):
+        link = Link(0)
+        link.step(30, 3, 16)
+        link.step(60, 3, 16)
+        link.step(70, 0, 16)
+        self.assertTrue(link.step(80, 9, 0))
+        self.assertFalse(link.step(90, 9, 0))
+        self.assertTrue(link.plugged)
 
 
 class WantedTest(unittest.TestCase):
