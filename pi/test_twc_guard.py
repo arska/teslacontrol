@@ -248,23 +248,19 @@ class PlugTest(unittest.TestCase):
         link.step(30, 9, 0)
         self.assertTrue(link.step(150, None, 0, 2))
 
-    def test_after_a_look_found_the_car_only_a_change_counts(self):
-        """Otherwise a charger stuck at 2 would start the car every 15 minutes."""
+    def test_after_a_look_found_the_car_2_counts_only_after_the_next_charge(self):
+        """The answer can change with the car still there, and each look starts the car,
+        which refuses after a few stops."""
         link = self.silent()
         link.step(210, None, 0, 2)
         self.assertFalse(link.step(230, 9, 0))
         self.assertFalse(link.step(2000, None, 0, 2))
         link.step(2010, None, 0, 3)
-        self.assertTrue(link.step(2020, None, 0, 2))
-
-    def test_looks_at_most_every_15_minutes(self):
-        """Each look can start the car, which refuses after a few stops."""
-        link = self.silent()
-        link.step(210, None, 0, 2)
-        link.step(230, 9, 0)
-        link.step(400, None, 0, 3)
-        self.assertFalse(link.step(410, None, 0, 2))
-        self.assertTrue(link.step(1110, None, 0, 2))
+        self.assertFalse(link.step(2020, None, 0, 2))
+        link.step(3000, None, 6)
+        link.step(4000, 9, 0)
+        link.step(4010, 9, 0)
+        self.assertTrue(link.step(4200, None, 0, 2))
 
     def test_goes_silent_again_when_the_charger_does_not_answer_the_look(self):
         link = self.silent()
@@ -277,6 +273,7 @@ class PlugTest(unittest.TestCase):
         link.step(210, None, 0, 2)
         link.step(220, 0, 0)
         self.assertFalse(link.step(230, None, 0))
+        self.assertFalse(link.step(1100, None, 0, 2))
         self.assertTrue(link.step(1110, None, 0, 2))
 
     def test_asks_only_when_the_car_has_surely_stopped(self):
@@ -300,9 +297,13 @@ class PlugTest(unittest.TestCase):
 
 
 class LoopTest(unittest.TestCase):
-    def first_question(self, stop_works_from=0, phases=lambda now: [1, 1, 1]):
+    def first_question(self, stop_works_from=0, phases=lambda now: [1, 1, 1], answers=(None,)):
         """Seconds until main() first asks, with an idle car and evcc off."""
         clock, asked = [0], []
+
+        def read_plug(*_):
+            asked.append(clock[0])
+            return answers[len(asked) - 1]
 
         def set_link(talk):
             if not talk and clock[0] < stop_works_from:
@@ -310,7 +311,7 @@ class LoopTest(unittest.TestCase):
 
         def sleep(_):
             clock[0] += 10
-            if asked or clock[0] > 1000:
+            if len(asked) == len(answers) or clock[0] > 1000:
                 raise KeyboardInterrupt
 
         env = dict.fromkeys(("IOTAWATT_URL", "EMONCMS_URL", "EMONCMS_KEY"), "x") | {"TWC_ID": "1305"}
@@ -318,7 +319,7 @@ class LoopTest(unittest.TestCase):
                 twc_guard, set_link=set_link, read_charger=lambda _: (9, 0.0),
                 read_phases=lambda _: phases(clock[0]), read_request=lambda *_: {"enable": 0},
                 offer_charger=mock.DEFAULT, post_status=mock.DEFAULT,
-                read_plug=lambda *_: asked.append(clock[0])), \
+                read_plug=read_plug), \
                 mock.patch("time.monotonic", lambda: clock[0]), mock.patch("time.sleep", sleep), \
                 self.assertRaises(KeyboardInterrupt):
             twc_guard.main()
@@ -335,6 +336,13 @@ class LoopTest(unittest.TestCase):
         for full in ([29, 1, 1], None):
             asked = self.first_question(phases=lambda now: full if now < 500 else [28, 1, 1])
             self.assertEqual(asked, 500)
+
+    def test_logs_the_plug_state_only_when_it_changes(self):
+        """It asks every 10 s: a line each time would fill the log."""
+        with self.assertLogs("twc-guard") as logs:
+            self.first_question(answers=(3, 3, None, 3, 2))
+        self.assertEqual([m for m in logs.output if "plug" in m],
+                         ["INFO:twc-guard:plug state 3", "INFO:twc-guard:plug state 2"])
 
 
 class WantedTest(unittest.TestCase):
