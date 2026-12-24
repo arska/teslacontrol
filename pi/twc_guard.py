@@ -10,6 +10,7 @@ A Gen2 Wall Connector takes 0 A as 6 A, only silence on RS485 stops the car. So
 """
 import json
 import logging
+import math
 import os
 import subprocess
 import time
@@ -131,7 +132,10 @@ def http(url, data=None, headers={}):
 def read_phases(url):
     outputs = {o["name"]: o["value"] for o in json.loads(http(url + "/status?outputs="))["outputs"]}
     # abs: a sensor mounted the wrong way round must not hide load
-    return [abs(float(outputs[phase])) for phase in ("l1", "l2", "l3")]
+    phases = [abs(float(outputs[phase])) for phase in ("l1", "l2", "l3")]
+    if not all(map(math.isfinite, phases)):  # max() would skip a NaN
+        raise ValueError(f"invalid reading {phases}")
+    return phases
 
 
 def read_charger(url):

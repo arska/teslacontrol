@@ -1,0 +1,13 @@
+--- a/Modules/process/Views/process_ui.js
++++ b/Modules/process/Views/process_ui.js
+@@ -595,8 +595,8 @@
+             // create coloured link or span for each process 
+             for (let b of this.getBadges(decoded_process_list, input)) {
+                 let markup = []
+-                markup.push(b.href ? '<a target="_blank" href="' + b.href + '"' : '<span')
+-                markup.push(' class="label ' + b.cssClass + '" title="' + b.title + '">')
++                markup.push(b.href ? '<a target="_blank" href="' + String(b.href).replace(/&/g, '&amp;').replace(/"/g, '&quot;') + '"' : '<span')
++                markup.push(' class="label ' + b.cssClass + '" title="' + String(b.title).replace(/&/g, '&amp;').replace(/"/g, '&quot;') + '">')
+                 markup.push((b.text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'))
+                 markup.push(b.href ? '</a> ' : '</span> ')
+                 out.push(markup.join(''));

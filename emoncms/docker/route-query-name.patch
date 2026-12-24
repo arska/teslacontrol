@@ -1,0 +1,11 @@
+--- a/core.php
++++ b/core.php
+@@ -229,7 +229,7 @@
+     $separators = preg_quote(ini_get('arg_separator.input') ?: '&', '/');
+     $count = 0;
+     foreach (preg_split('/[' . $separators . ']/', (string) $query_string) as $pair) {
+-        $key = ltrim(urldecode(explode('=', $pair, 2)[0]), ' ');
++        $key = strtok(ltrim(urldecode(explode('=', $pair, 2)[0]), ' ') . "\0", "\0"); // PHP ends a name at a zero byte
+         if (preg_match('/^q(\[|$)/', $key)) {
+             $count++;
+         }

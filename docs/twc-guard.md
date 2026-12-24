@@ -17,6 +17,7 @@ Tesla is unreachable.
 | twc_guard.py | systemd stops TWCManager with it, the car stops after a minute; the guard restarts after 5 s |
 | TWCManager or the Pi | the Wall Connector stops by itself after a minute without a master |
 | internet or emoncms | the last request stays for 15 minutes, then 16 A from 00:00 to 07:00 |
+| twc_guard.py or the Pi for 10 minutes | the alert `TwcGuardSilent` arrives on Telegram |
 | evcc alone | the last request stays; the evcc alerts report it |
 
 After a stop for lack of room the guard waits 15 minutes, because the car
@@ -61,9 +62,10 @@ plan is gone and "smart" never charges until the next restart.
 ## Install on the Pi
 
 ```bash
-scp pi/twc_guard.py pi/twc-guard.service arska@<pi>:
+scp pi/twc_guard.py pi/twc-guard.service pi/twcmanager-local.conf arska@<pi>:
 sudo install -m 644 twc_guard.py /usr/local/lib/
 sudo install -m 644 twc-guard.service /etc/systemd/system/
+sudo install -D -m 644 twcmanager-local.conf /etc/systemd/system/twcmanager.service.d/local.conf
 sudo install -m 600 /dev/null /etc/twc-guard.env   # then fill it, see below
 sudo systemctl daemon-reload
 sudo systemctl disable twcmanager   # the guard starts and stops it
@@ -81,6 +83,25 @@ EMONCMS_KEY=<emoncms read & write key>
 TWCManager must be set to "Do not charge" outside its schedule
 (`nonScheduledAction` 2) and must have no schedule of its own (`scheduledAmpsMax`
 0). Otherwise it may offer more than the guard allows.
+
+TWCManager's web page on port 8080 has no login. `twcmanager-local.conf` closes it
+to everything but the Pi itself. To open it from a laptop:
+`ssh -L 8080:127.0.0.1:8080 arska@<pi>`.
+
+### Updates
+
+Debian installs security updates by itself:
+
+```bash
+sudo apt install unattended-upgrades
+printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' |
+  sudo tee /etc/apt/apt.conf.d/20auto-upgrades
+```
+
+It never reboots, and leaves the Raspberry Pi kernel and firmware alone. An update
+of Docker restarts Home Assistant, not the guard. The guard, TWCManager and Home
+Assistant are updated by hand, because a bad version there stops the charging or
+the fuse protection while nobody is watching.
 
 ## evcc
 

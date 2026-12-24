@@ -67,6 +67,12 @@ post "input/post?apikey=$write&node=test&fulljson=%7B%22L1%22:42%7D" | grep -qiE
 post "input/list.json?apikey=$read" | grep -q '"L1"' || fail "input not stored"
 post "user/getuuid.json?apikey=$read" | grep -q true || fail getuuid
 
+# Some paths skip the Google login, so a second q must not lead to another page
+for q in q %71 q%00; do
+  code=$(post "input/get?$q=user/login" -o /dev/null -w '%{http_code}')
+  [ "$code" = 400 ] || fail "input/get?$q=user/login: HTTP $code"
+done
+
 rm -f "$tmp/jar"
 post user/login.json "${login[@]}" | grep -q '"success":true' || fail "login with the old password"
 for page in feed/view input/view "graph/$feed" dashboard/list app/view user/view; do

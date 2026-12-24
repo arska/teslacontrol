@@ -1,4 +1,5 @@
 age-key.txt
 *.dec.yaml
+secret.yaml
 .claude/settings.local.json
 .claude/scheduled_tasks.lock
