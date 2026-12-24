@@ -88,7 +88,7 @@ class Link:
         self.talk, self.since, self.plugged = True, now, None  # not known yet
         self.offer = 0
         self.checking, self.recheck = False, float("-inf")
-        self.idle_since = None  # the car takes nothing although it could
+        self.idle_since, self.finished = None, False  # the car takes nothing although it could
 
     def may_ask(self, now):
         return not self.talk and now - self.since >= QUIET
@@ -107,13 +107,16 @@ class Link:
         if self.checking and state is None and not offer and now - self.since >= LINK:
             self.checking = False  # no answer to wait for, and only silence stops the car
         if not self.talk or self.plugged is False or car > 1:
-            self.idle_since = None
-        elif state is not None and self.offer and self.idle_since is None:
-            self.idle_since = now
-        finished = self.idle_since is not None and now - self.idle_since >= DONE
+            self.idle_since, self.finished = None, False
+        elif state is None:
+            self.idle_since = None  # not known what the car takes
+        elif self.idle_since is None:
+            self.idle_since = now if self.offer else None
+        elif now - self.idle_since >= DONE:
+            self.finished = True
         if self.checking:
             offer = 0
-        elif not offer and finished and room:
+        elif not offer and self.finished and room:
             offer = MIN
         # the car holds its last current for a minute of silence: lower it to 6 A first
         talk = self.checking or bool(offer or self.offer) or not self.plugged

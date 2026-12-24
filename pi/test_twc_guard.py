@@ -276,6 +276,15 @@ class FinishedTest(unittest.TestCase):
         link.step(2020, 9, 0, car=0, room=True)
         self.assertEqual((link.plugged, link.offer), (True, 6))
 
+    def test_time_without_an_answer_does_not_count_as_finished(self):
+        link = Link(0)
+        link.step(30, 1, 16, car=16)
+        link.step(1000, 3, 16, car=0)
+        link.step(1010, None, 16)
+        link.step(1400, None, 16)
+        link.step(1410, 3, 0, car=0, room=True)
+        self.assertEqual(link.offer, 0)
+
     def test_a_charger_without_answer_changes_nothing(self):
         link = self.finished()
         link.step(1310, 3, 0, car=0, room=True)
