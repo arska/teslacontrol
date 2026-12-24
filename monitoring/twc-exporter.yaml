@@ -57,7 +57,7 @@ spec:
     spec:
       containers:
         - name: twc-exporter
-          image: dockerhub.vshn.net/library/python:3.14-alpine
+          image: dockerhub.vshn.net/library/python:3.15-alpine
           command: ["python3", "/app/exporter.py"]
           ports:
             - name: http
