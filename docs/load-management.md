@@ -19,7 +19,7 @@ IoTaWatt (LAN) --10s--> emoncms --HTTP, in-cluster--> evcc circuit "main"
   35A fuse covers watts ÷ volts reading low for motor loads. A larger margin
   costs about 690 W of charge power per amp, because the car is throttled on
   all 3 phases while only L1 is full.
-- Each cycle (60s) evcc caps what it asks for so the highest phase stays under
+- Each cycle (30s) evcc caps what it asks for so the highest phase stays under
   34A. If there isn't room even for 6A, evcc pauses charging and resumes when
   there is.
 - **Fail-safe:** if the meter errors for longer than the circuit `timeout`
@@ -133,8 +133,11 @@ Notes:
   before the charge meter reported `currents`; not retested since.
 - `interval` is one fixed ticker for evcc's whole loop (`core/site.go`), so it
   cannot be shorter while charging and longer while idle.
-- `interval: 60s` (top of `evcc.yaml`) sets how often evcc reads the meter and
-  the charger.
+- `interval: 30s` (top of `evcc.yaml`) sets how often evcc reads the meter and
+  the charger. It does not change the paid Tesla requests: evcc keeps the car's
+  answers for 15 minutes (`cache` on the vehicle) and asks once an hour while the
+  car is not charging. This holds as long as a Tesla charger is not used, which
+  asks every cycle.
 - evcc still never wakes the car (`wakeupdisabled: true` on the vehicle S85d).
   When the car was offline, evcc sent a paid wake-up every cycle, about 12 EUR
   and 10 EUR in two nights of December 2026 (evcc-io/evcc#36972).
