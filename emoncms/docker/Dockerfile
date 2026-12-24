@@ -34,6 +34,10 @@ RUN git clone --depth 1 --branch ${EMONCMS_VERSION} https://github.com/emoncms/e
     git clone --depth 1 --branch ${DASHBOARD_VERSION} https://github.com/emoncms/dashboard.git /var/www/html/Modules/dashboard && \
     git clone --depth 1 --branch ${APP_VERSION} https://github.com/emoncms/app.git /var/www/html/Modules/app
 
+# emoncms 12.2.5 and later escape this themselves: drop the patch with that upgrade
+COPY escape-process-badges.patch /tmp/
+RUN git -C /var/www/html apply /tmp/escape-process-badges.patch
+
 # Create data and log directories
 RUN mkdir -p /var/opt/emoncms/phpfina /var/opt/emoncms/phptimeseries /var/log/emoncms
 

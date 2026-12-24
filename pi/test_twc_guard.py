@@ -1,6 +1,9 @@
 """Run: python3 -m unittest discover pi"""
+import json
 import unittest
+from unittest import mock
 
+import twc_guard
 from twc_guard import Guard, Link, car_status, parse_request, wanted_amps
 
 
@@ -226,6 +229,20 @@ class WantedTest(unittest.TestCase):
     def test_long_loss_charges_only_at_night(self):
         self.assertEqual(wanted_amps(None, 1000, 3), 16)
         self.assertEqual(wanted_amps(None, 1000, 12), 0)
+
+
+class PhasesTest(unittest.TestCase):
+    def read(self, *amps):
+        outputs = [{"name": f"l{i}", "value": a} for i, a in enumerate(amps, 1)]
+        with mock.patch.object(twc_guard, "http", return_value=json.dumps({"outputs": outputs})):
+            return twc_guard.attempt("IoTaWatt", twc_guard.read_phases, "")
+
+    def test_a_reversed_sensor_does_not_hide_load(self):
+        self.assertEqual(self.read(1, -30, 5), [1, 30, 5])
+
+    def test_one_invalid_phase_counts_as_no_reading(self):
+        for bad in (float("nan"), float("inf"), None):
+            self.assertIsNone(self.read(5, bad, 5))
 
 
 class RequestTest(unittest.TestCase):

@@ -9,6 +9,9 @@ a database restore.
 
 ## Moving to emoncms 12
 
+Remove `escape-process-badges.patch` and its two lines in the Dockerfile: 12.2.5 and
+later contain that fix, and the build stops while the patch is still there.
+
 emoncms 12 uses Bootstrap 5 and needs matching modules. `GRAPH_VERSION`,
 `DASHBOARD_VERSION` and `APP_VERSION` in the Dockerfile are the last releases for
 emoncms 11, so change all four versions together. To try it locally:

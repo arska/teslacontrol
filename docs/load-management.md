@@ -1,35 +1,33 @@
 # Load management: keep the main fuse from tripping
 
 On 2026-11-23 one phase of the 35A main fuse tripped: the Tesla, the water
-heater and the spa together drew over 40A on that phase. evcc now throttles the
-Tesla so the house stays under the limit.
+heater and the spa together drew over 40A on that phase. Since 2026-12-23 the
+fuse guard on the Raspberry Pi prevents that, without Tesla or the internet: see
+[twc-guard.md](twc-guard.md). This page describes evcc's own limit, which stays
+as a second, slower layer.
 
 ## How it works
 
 ```
 IoTaWatt (LAN) --10s--> emoncms --HTTP, in-cluster--> evcc circuit "main"
                                                          |
-                                       Tesla Fleet API <-+ set charge amps
+                          fuse guard on the Pi <-emoncms-+ asks for amps
 ```
 
 - An evcc **circuit** has `maxCurrent: 34` and a **meter** that reports the
   whole house's per-phase current, including the car. The 1A margin under the
   35A fuse covers watts ÷ volts reading low for motor loads. A larger margin
   costs about 690 W of charge power per amp, because the car is throttled on
-  all 3 phases while only L1 is full. Overshooting during evcc's reaction time
-  is fine: a 35A breaker carries 1.13× (39.5A) for at least an hour.
-- Each cycle (60s) evcc caps the Tesla's current so the highest phase stays
-  under 34A. If there isn't room even for the car's minimum current (6A), evcc
-  pauses charging and resumes when there is.
+  all 3 phases while only L1 is full.
+- Each cycle (60s) evcc caps what it asks for so the highest phase stays under
+  34A. If there isn't room even for 6A, evcc pauses charging and resumes when
+  there is.
 - **Fail-safe:** if the meter errors for longer than the circuit `timeout`
   (default 1 minute), evcc sets the circuit's current to MaxFloat64 and allows
   0A, so charging stops (`core/circuit/circuit.go`, `overloadOnError`). The
   `jq` below turns emoncms data older than 60s into an error, so a silent
   IoTaWatt stops charging after about 2 minutes instead of evcc running on an
   old reading.
-- Response time is roughly 10s (IoTaWatt post) + 60s (evcc cycle) + a few
-  seconds (Tesla command). A 35A fuse at 40–45A trips thermally in minutes, so
-  that is fast enough. A short spike is not what tripped it.
 
 ## evcc configuration
 
@@ -136,29 +134,10 @@ Notes:
 - `interval` is one fixed ticker for evcc's whole loop (`core/site.go`), so it
   cannot be shorter while charging and longer while idle.
 - `interval: 60s` (top of `evcc.yaml`) sets how often evcc reads the meter and
-  the car. Each cycle costs one billed Tesla `vehicle_data` call, because the
-  Vehicle API-only charger reads its status from the car.
-- Every change of charge current is a paid Fleet API command (about €0.001).
-
-## Tesla wake-ups: off, the car starts charging itself
-
-Since 2026-12-07 evcc never wakes the car: the vehicle S85d has
-`wakeupdisabled: true` (the "Disable wake-up calls" advanced option in the UI,
-feature `WakeUpDisabled`) and the loadpoint and vehicle default mode is `now`.
-The car's own scheduled charging (Tesla app) decides when to charge, and evcc
-only throttles it for the fuse while it charges. evcc's plan and price
-optimization are not used.
-
-Why: when a set-current or start command fails because the car is asleep or
-offline, evcc sends a wake-up on every cycle, with no limit and no back-off
-(`setLimit` in `core/loadpoint.go`, upstream issue evcc-io/evcc#36972). Tesla
-answers 408 both for a sleeping and an offline car, and an offline car never
-wakes. The car was offline overnight on 2026-12-04/05 and 2026-12-06/07, and
-the wake-ups cost about 12 EUR and 10 EUR in Fleet API credits, more than the
-plan saved on power.
-
-While the car sleeps, evcc still logs `set charge current limit 16A: asleep`
-once per cycle: the command is retried every minute, without a wake-up.
+  the charger.
+- evcc still never wakes the car (`wakeupdisabled: true` on the vehicle S85d).
+  When the car was offline, evcc sent a paid wake-up every cycle, about 12 EUR
+  and 10 EUR in two nights of December 2026 (evcc-io/evcc#36972).
 
 ## Checking it works
 
@@ -167,8 +146,8 @@ once per cycle: the command is retried every minute, without a wake-up.
 2. `curl -s http://evcc...:7070/api/state | jq .circuits` (from a pod in the
    namespace) shows `main` with `current` close to the IoTaWatt reading.
 3. Prometheus has `evcc_circuit_current{circuit="main"}`.
-4. While charging, switch on the water heater: within about a minute the
-   Tesla's charge current drops.
+4. While charging, switch on the water heater: within 30 seconds the guard
+   lowers the charge current (`journalctl -u twc-guard` on the Pi).
 
 ## Alerts
 
@@ -176,8 +155,9 @@ In `monitoring/prometheusrule.yaml`, fed by `evcc_circuit_*` from
 json_exporter (`monitoring/json-exporter.yaml`):
 
 - `EvccCircuitOverCurrent` (critical): over `maxCurrent` for 2 minutes. evcc
-  couldn't fix it: the car didn't respond, or the spa and water heater alone are
+  and the guard couldn't fix it: the car didn't respond, or the spa and water heater alone are
   over the limit.
 - `EvccCircuitMeterStale`: evcc has no fresh reading and has stopped charging.
 - `EvccCircuitMissing`: evcc has no current-limited circuit at all, for example
   after a config change lost it.
+- `TwcGuardSilent`: no status from the Pi for 10 minutes (`monitoring/twc-exporter.yaml`).

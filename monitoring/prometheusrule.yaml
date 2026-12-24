@@ -165,6 +165,19 @@ spec:
           annotations:
             summary: "evcc state is not being scraped"
             description: "json_exporter could not fetch or parse evcc's /api/state for 15 minutes, so EvccVehicleLimitTooLow cannot fire."
+        # The guard on the Raspberry Pi (docs/twc-guard.md) writes its status to
+        # emoncms every 10 seconds, but not while the Wall Connector is silent
+        # although it should answer.
+        - alert: TwcGuardSilent
+          expr: |
+            time() - twc_guard_last_status_timestamp_seconds > 600
+            or absent(twc_guard_last_status_timestamp_seconds)
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "The car charger's Raspberry Pi is not reporting"
+            description: "No status from the fuse guard for more than 10 minutes, so the car probably does not charge. Check the Pi, its network and the Wall Connector's breakers, then emoncms and the twc-exporter pod."
         # Canary. User-workload monitoring scrapes our own workloads, so it need
         # not carry kube-state-metrics or kubelet series at all. Verified present
         # on 2026-08-24: this stayed silent while ProbeFailed fired from this same

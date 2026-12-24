@@ -16,18 +16,18 @@ spec:
     spec:
       containers:
         - name: oauth2-proxy
-          image: quay.io/oauth2-proxy/oauth2-proxy:v7.8.0
+          image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6
           args:
             - --provider=google
             - --upstream=http://emoncms:8080
             - --http-address=0.0.0.0:4180
-            - --reverse-proxy=true
-            - --email-domain=*
+            - --cookie-samesite=lax
             - --authenticated-emails-file=/config/authenticated-emails
-            - --skip-auth-route=GET=^/input/
-            - --skip-auth-route=POST=^/input/
-            - --skip-auth-route=GET=^/feed/
-            # Home Assistant reads the instance ID here; emoncms still requires an API key
+            # Only what the IoTaWatt, the Pi and Home Assistant call. No pages: these
+            # paths also work over plain HTTP. emoncms still requires an API key.
+            - --skip-auth-route=GET=^/input/(get|list\.json)(\?|$)
+            - --skip-auth-route=POST=^/input/(bulk|post)(\?|$)
+            - --skip-auth-route=GET=^/feed/list\.json(\?|$)
             - --skip-auth-route=GET=^/user/getuuid\.json(\?|$)
           ports:
             - containerPort: 4180

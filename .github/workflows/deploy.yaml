@@ -5,25 +5,27 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
+# One at a time, so an older commit cannot finish last
+concurrency:
+  group: deploy
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install sops
-        uses: mdgreenwald/mozilla-sops-action@v2.1.3
-
-      - name: Install age
-        run: |
-          curl -sSfLo age.tar.gz https://github.com/FiloSottile/age/releases/download/v1.2.1/age-v1.2.1-linux-amd64.tar.gz
-          tar -xzf age.tar.gz
-          sudo mv age/age /usr/local/bin/
-          sudo mv age/age-keygen /usr/local/bin/
+        uses: mdgreenwald/mozilla-sops-action@36084c8eb2760327f525f18d162283efbca60b7d # v2.1.3
 
       - name: Install oc CLI
-        uses: redhat-actions/openshift-tools-installer@v3
+        uses: redhat-actions/openshift-tools-installer@bf1d8fd8fa963cff1d33688473e51f948748991e # v3.3
         with:
           oc: "4"
 
@@ -51,7 +53,8 @@ jobs:
           with open('/tmp/evcc.yaml', 'w') as f:
               f.write(config)
           "
-          docker run --rm -v /tmp/evcc.yaml:/etc/evcc.yaml:ro --entrypoint evcc dockerhub.vshn.net/evcc/evcc:latest checkconfig
+          image=$(sed -n 's/^ *image: //p' evcc/deployment.yaml)
+          docker run --rm -v /tmp/evcc.yaml:/etc/evcc.yaml:ro --entrypoint evcc "$image" checkconfig
 
       # evcc, json_exporter and blackbox_exporter read their config only at
       # startup, and a changed Secret or ConfigMap does not restart a pod.
@@ -61,23 +64,23 @@ jobs:
       - name: Apply evcc
         run: |
           before=$(oc get secret evcc -o jsonpath='{.data}' 2>/dev/null | sha256sum)
-          oc apply -f evcc/
+          .github/oc-apply.sh evcc/
           after=$(oc get secret evcc -o jsonpath='{.data}' | sha256sum)
           if [ "$before" != "$after" ]; then
             oc rollout restart deploy/evcc
           fi
 
       - name: Apply teslamate
-        run: oc apply -f teslamate/
+        run: .github/oc-apply.sh teslamate/
 
       - name: Apply oauth2-proxy
-        run: oc apply -f oauth2-proxy/
+        run: .github/oc-apply.sh oauth2-proxy/
 
       - name: Apply grafana
-        run: oc apply -f grafana/
+        run: .github/oc-apply.sh grafana/
 
       - name: Apply emoncms
-        run: oc apply -f emoncms/
+        run: .github/oc-apply.sh emoncms/
 
       - name: Allow HTTP on emoncms API routes
         run: |
@@ -89,9 +92,9 @@ jobs:
 
       - name: Apply monitoring
         run: |
-          out=$(oc apply -f monitoring/)
+          out=$(.github/oc-apply.sh monitoring/)
           echo "$out"
-          for app in json-exporter blackbox-exporter; do
+          for app in json-exporter blackbox-exporter twc-exporter; do
             if grep -qx "configmap/$app configured" <<<"$out"; then
               oc rollout restart "deploy/$app"
             fi

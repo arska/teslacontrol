@@ -6,6 +6,9 @@ metadata:
     app: grafana
 spec:
   replicas: 1
+  # Each start sets a new database password, so two pods must not overlap
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: grafana
@@ -14,9 +17,61 @@ spec:
       labels:
         app: grafana
     spec:
+      # Everyone who passes the Google login can run SQL through Grafana, so it gets
+      # its own user that can only read the car data, not the Tesla tokens. The
+      # password is new at every start and stored nowhere.
+      initContainers:
+        - name: read-only-user
+          image: dockerhub.vshn.net/library/postgres:17-alpine
+          command:
+            - sh
+            - -ec
+            - |
+              pass=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
+              psql -v ON_ERROR_STOP=1 -q <<SQL
+              SELECT 'CREATE ROLE grafana' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'grafana') \gexec
+              ALTER ROLE grafana LOGIN PASSWORD '$pass';
+              GRANT USAGE ON SCHEMA public TO grafana;
+              GRANT SELECT ON ALL TABLES IN SCHEMA public TO grafana;
+              ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO grafana;
+              SQL
+              printf %s "$pass" > /db/pass
+          env:
+            - name: PGHOST
+              valueFrom:
+                secretKeyRef:
+                  name: teslamate-db-credentials
+                  key: POSTGRESQL_HOST
+            - name: PGPORT
+              valueFrom:
+                secretKeyRef:
+                  name: teslamate-db-credentials
+                  key: POSTGRESQL_PORT
+            - name: PGDATABASE
+              valueFrom:
+                secretKeyRef:
+                  name: teslamate-db-credentials
+                  key: POSTGRESQL_DB
+            - name: PGUSER
+              valueFrom:
+                secretKeyRef:
+                  name: teslamate-db-credentials
+                  key: POSTGRESQL_USER
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: teslamate-db-credentials
+                  key: POSTGRESQL_PASSWORD
+          volumeMounts:
+            - name: db
+              mountPath: /db
       containers:
         - name: grafana
-          image: dockerhub.vshn.net/teslamate/grafana:latest
+          image: dockerhub.vshn.net/teslamate/grafana:4.5.0
+          command: ["sh", "-c", "DATABASE_PASS=$(cat /db/pass) exec /run.sh"]
+          volumeMounts:
+            - name: db
+              mountPath: /db
           ports:
             - containerPort: 3000
               name: http
@@ -49,20 +104,21 @@ spec:
                   name: teslamate-db-credentials
                   key: POSTGRESQL_DB
             - name: DATABASE_USER
-              valueFrom:
-                secretKeyRef:
-                  name: teslamate-db-credentials
-                  key: POSTGRESQL_USER
-            - name: DATABASE_PASS
-              valueFrom:
-                secretKeyRef:
-                  name: teslamate-db-credentials
-                  key: POSTGRESQL_PASSWORD
+              value: "grafana"
             - name: GF_SERVER_HTTP_PORT
               value: "3000"
             - name: GF_AUTH_ANONYMOUS_ENABLED
               value: "true"
             - name: GF_AUTH_ANONYMOUS_ORG_ROLE
               value: "Viewer"
+            # Google login and read-only viewing are enough. The built-in admin still
+            # has the public default password, so no password works at all.
+            - name: GF_AUTH_DISABLE_LOGIN_FORM
+              value: "true"
+            - name: GF_AUTH_BASIC_ENABLED
+              value: "false"
             - name: GF_SERVER_ROOT_URL
               value: "https://teslagrafana.aukia.com"
+      volumes:
+        - name: db
+          emptyDir: {}

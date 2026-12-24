@@ -1,0 +1,116 @@
+# When the fuse guard on the Raspberry Pi last wrote its status to emoncms.
+# Not json_exporter: that would send the emoncms key to any target it is asked for.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: twc-exporter
+data:
+  exporter.py: |
+    import json, re, urllib.request
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    URL = "http://emoncms:8080/input/get?node=twc"
+
+    class Metrics(BaseHTTPRequestHandler):
+        timeout = 10
+
+        def do_GET(self):
+            try:
+                body = b"ok\n" if self.path == "/healthz" else self.metrics()
+                self.send_response(200)
+            except Exception as error:
+                print(type(error).__name__, flush=True)  # the message could hold the key
+                body = b""
+                self.send_response(502)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def metrics(self):
+            # evcc's config holds the read key; read it each time, so a new key just works
+            key = re.search(r"apikey=([0-9a-f]{32})", open("/evcc/evcc.yaml").read())[1]
+            request = urllib.request.Request(URL, headers={"Authorization": "Bearer " + key})
+            with urllib.request.urlopen(request, timeout=5) as response:
+                time = int(json.load(response)["status"]["time"])
+            return b"twc_guard_last_status_timestamp_seconds %d\n" % time
+
+        def log_message(self, *args):
+            pass
+
+    ThreadingHTTPServer(("", 8000), Metrics).serve_forever()
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: twc-exporter
+  labels:
+    app: twc-exporter
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: twc-exporter
+  template:
+    metadata:
+      labels:
+        app: twc-exporter
+    spec:
+      containers:
+        - name: twc-exporter
+          image: dockerhub.vshn.net/library/python:3.14-alpine
+          command: ["python3", "/app/exporter.py"]
+          ports:
+            - name: http
+              containerPort: 8000
+          volumeMounts:
+            - name: app
+              mountPath: /app
+            - name: evcc
+              mountPath: /evcc
+              readOnly: true
+          resources:
+            requests:
+              cpu: 5m
+              memory: 32Mi
+            limits:
+              memory: 64Mi
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+      volumes:
+        - name: app
+          configMap:
+            name: twc-exporter
+        - name: evcc
+          secret:
+            secretName: evcc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: twc-exporter
+  labels:
+    app: twc-exporter
+spec:
+  selector:
+    app: twc-exporter
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: twc-exporter
+spec:
+  selector:
+    matchLabels:
+      app: twc-exporter
+  endpoints:
+    - port: http
+      interval: 60s
