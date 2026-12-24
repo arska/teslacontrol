@@ -174,6 +174,16 @@ class LinkTest(unittest.TestCase):
         link.step(990, 0, 16)
         self.assertFalse(link.plugged)
 
+    def test_charger_lost_during_the_check_keeps_the_car_until_it_answers(self):
+        link = Link(0)
+        link.step(30, 3, 16)
+        link.step(60, 3, 16)
+        link.step(70, 0, 16)
+        self.assertTrue(link.step(90, None, 16))
+        self.assertTrue(link.plugged)
+        link.step(100, 9, 16)
+        self.assertEqual((link.plugged, link.offer), (True, 16))
+
     def test_evcc_stopping_during_the_check_ends_in_silence(self):
         link = Link(0)
         link.step(30, 3, 16)
