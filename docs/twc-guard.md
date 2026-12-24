@@ -104,8 +104,10 @@ IOTAWATT_URL=http://192.168.88.23
 EMONCMS_URL=https://emoncms.aukia.com
 EMONCMS_KEY=<emoncms read & write key>
 TWC_ID=<the charger's 4 digits, "TWC 1234" in the log of twcmanager>
-SHELLY_URL=http://<shelly>   # optional, see "Floor heating"
+SHELLY_URL=http://<shelly>
 ```
+
+`SHELLY_URL` is optional, see "Floor heating".
 
 The guard does not start without the first four, and then nothing charges. So add a new one
 before installing a script that needs it.

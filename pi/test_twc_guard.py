@@ -368,12 +368,12 @@ class HeatingTest(unittest.TestCase):
         self.assertFalse(relief.step(70, 40))
         self.assertTrue(relief.step(120, 40))
 
-    def pause(self, output):
+    def pause(self, output, was_on=True):
         calls = []
 
         def http(url):
             calls.append(url)
-            return json.dumps({"output": output})
+            return json.dumps({"was_on": was_on} if "Set" in url else {"output": output})
 
         with mock.patch.object(twc_guard, "http", http):
             twc_guard.pause_heating("http://shelly")
@@ -387,6 +387,10 @@ class HeatingTest(unittest.TestCase):
         """Otherwise the timer would switch it on in an expensive hour."""
         self.assertEqual(len(self.pause(False)), 1)
 
+    def test_takes_the_timer_back_when_the_price_script_was_faster(self):
+        self.assertEqual(self.pause(True, was_on=False)[2:],
+                         ["http://shelly/rpc/Switch.Set?id=0&on=false"])
+
     def paused(self, phases, car, **shelly):
         clock, paused = [0], []
 
@@ -397,7 +401,7 @@ class HeatingTest(unittest.TestCase):
 
         env = dict.fromkeys(("IOTAWATT_URL", "EMONCMS_URL", "EMONCMS_KEY"), "x") | {"TWC_ID": "1305"}
         with mock.patch.dict("os.environ", env | shelly), mock.patch.multiple(
-                twc_guard, set_link=mock.DEFAULT, read_charger=lambda _: (1, car),
+                twc_guard, set_link=mock.DEFAULT, read_charger=lambda _: None if car is None else (1, car),
                 read_phases=lambda _: phases, read_request=lambda *_: {"enable": 1},
                 offer_charger=mock.DEFAULT, post_status=mock.DEFAULT, pause_heating=paused.append), \
                 mock.patch("time.monotonic", lambda: clock[0]), mock.patch("time.sleep", sleep), \
@@ -409,6 +413,10 @@ class HeatingTest(unittest.TestCase):
         self.assertEqual(self.paused([34, 1, 1], 0.0, SHELLY_URL="y"), ["y"])
         self.assertEqual(self.paused([34, 1, 1], 10.0, SHELLY_URL="y"), [])
         self.assertEqual(self.paused([1, 34, 34], 0.0, SHELLY_URL="y"), [])
+
+    def test_without_the_charger_only_a_real_overload_counts(self):
+        self.assertEqual(self.paused([33, 1, 1], None, SHELLY_URL="y"), [])
+        self.assertEqual(self.paused([35, 1, 1], None, SHELLY_URL="y"), ["y"])
 
     def test_works_without_a_shelly(self):
         self.assertEqual(self.paused([34, 1, 1], 0.0), [])

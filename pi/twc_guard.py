@@ -229,7 +229,10 @@ def offer_charger(url, amps):
 def pause_heating(url):
     """The Shelly's own timer ends the pause; an "off" from its price script cancels it."""
     if json.loads(http(url + "/rpc/Switch.GetStatus?id=0"))["output"]:
-        http(url + f"/rpc/Switch.Set?id=0&on=false&toggle_after={PAUSE}")
+        off = url + "/rpc/Switch.Set?id=0&on=false"
+        if not json.loads(http(off + f"&toggle_after={PAUSE}"))["was_on"]:
+            http(off)  # the script was faster: without this the timer would undo its "off"
+            return
         log.info("floor heating paused for %s s", PAUSE)
 
 
@@ -312,7 +315,9 @@ def main():
             status = {"status": "ABC".index(letter), "state": state,
                       "enabled": int(wanted >= MIN), "offer": offer, "car": car}
             attempt("status", post_status, emoncms, headers, status)
-        if relief.step(now, phases and phases[0] - car) and shelly:
+        # without an answer the car may be part of the load: then only more than FUSE counts
+        car_share = car if charger or not link.talk else MIN
+        if relief.step(now, phases and phases[0] - car_share) and shelly:
             attempt("Shelly", pause_heating, shelly)
         time.sleep(max(0, 10 - (time.monotonic() - now)))
 
