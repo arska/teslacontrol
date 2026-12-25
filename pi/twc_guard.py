@@ -7,7 +7,8 @@ has left. Needs neither Tesla nor the internet: see docs/twc-guard.md.
 
 A Gen2 Wall Connector takes 0 A as 6 A, only silence on RS485 stops the car. So
 "off" with a car plugged in means stopping TWCManager. Only a car that has stopped by
-itself keeps 6 A on offer: while the guard talks, it sees when the car is unplugged.
+itself keeps 6 A on offer: while the guard talks, it sees when the car is unplugged,
+and the car can preheat.
 """
 import json
 import logging
@@ -30,6 +31,8 @@ LEASE = 90  # s until TWCManager falls back to 0 A unless this script renews
 LINK = 20  # s after linking or a new offer until the state tells whether a car is there
 RECHECK = 900  # s between checks at 0 A whether an idle car is still there
 DONE = 300  # s a car takes nothing of the power on offer before it counts as finished
+PREHEAT = 1200  # s a finished car may draw 6 A again without evcc: longer than evcc's 15 minutes old Tesla data
+SURE = 120  # s evcc's on or off must last after that: it switches back and forth while it looks
 QUIET = 120  # s of silence before asking for the plug: the car stops after 60
 EVCC_LOST = 900  # s without evcc before charging at night on our own
 NIGHT = range(0, 7)  # local hours for that
@@ -90,6 +93,7 @@ class Link:
         self.offer = 0
         self.checking, self.recheck = False, float("-inf")
         self.idle_since, self.finished = None, False  # the car takes nothing although it could
+        self.charged = False  # the car took power since the last silence
 
     def may_ask(self, now):
         return not self.talk and now - self.since >= QUIET
@@ -107,6 +111,10 @@ class Link:
                 self.checking, self.recheck = True, now + RECHECK
         if self.checking and state is None and not offer and now - self.since >= LINK:
             self.checking = False  # no answer to wait for, and only silence stops the car
+        if not self.talk or self.plugged is False:
+            self.charged = False
+        elif car > 1:
+            self.charged = True
         if not self.talk or self.plugged is False or car > 1:
             self.idle_since, self.finished = None, False
         elif state is None:
@@ -115,9 +123,11 @@ class Link:
             self.idle_since = now if self.offer else None
         elif now - self.idle_since >= DONE:
             self.finished = True
+        # it stopped by itself just before evcc switched off: wait and see if it has finished
+        stopping = self.charged and self.idle_since not in (None, now)
         if self.checking:
             offer = 0
-        elif not offer and self.finished and room:
+        elif not offer and room and (self.finished or stopping):
             offer = MIN
         # the car holds its last current for a minute of silence: lower it to 6 A first
         talk = self.checking or bool(offer or self.offer) or not self.plugged
@@ -125,6 +135,38 @@ class Link:
             self.since = now
         self.offer, self.talk = offer, talk
         return talk
+
+
+class Preheat:
+    """What to ask of the guard when a finished car draws power again.
+
+    That is preheating, or charging after its limit was raised. Only evcc can tell, from
+    Tesla data up to 15 minutes old: so 6 A for PREHEAT, then what evcc wants.
+    """
+
+    def __init__(self):
+        self.on, self.since = False, float("-inf")  # evcc's request and its last change
+        self.until = None
+
+    def step(self, now, wanted, car, link):
+        """link: as the last step left it."""
+        if (wanted >= MIN) != self.on:
+            self.on, self.since = not self.on, now
+        sure = now - self.since >= SURE
+        if link.finished and car > 1:
+            self.until = now + PREHEAT
+        if link.plugged is False:
+            self.until = None
+        if self.until is None:
+            return wanted
+        if not link.talk:  # stopped for lack of room: only evcc starts it again
+            self.until = min(self.until, now)
+        over = now >= self.until
+        if over and sure:
+            self.until = None
+        if self.on and sure:
+            return wanted
+        return 0 if over else MIN
 
 
 class Relief:
@@ -275,7 +317,7 @@ def main():
     emoncms = os.environ["EMONCMS_URL"]
     headers = {"Authorization": "Bearer " + os.environ["EMONCMS_KEY"]}
 
-    guard, link, relief = Guard(), Link(time.monotonic()), Relief()
+    guard, link, relief, preheat = Guard(), Link(time.monotonic()), Relief(), Preheat()
     wanted, last_evcc, last, renewed = 0, time.monotonic(), None, 0
     last_plug = None
     while True:
@@ -294,7 +336,7 @@ def main():
         wanted = wanted if asked is None else asked
 
         state, car = charger or (0, 0)
-        offer = guard.step(now, phases, car, wanted)
+        offer = guard.step(now, phases, car, preheat.step(now, wanted, car, link))
         room = phases is not None and max(phases) + MIN <= FUSE
         talk = link.step(now, charger and state, offer, car, room)
         offer = link.offer
