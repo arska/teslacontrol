@@ -6,8 +6,8 @@ from emoncms, and give TWCManager the lower of that and what the fullest phase
 has left. Needs neither Tesla nor the internet: see docs/twc-guard.md.
 
 A Gen2 Wall Connector takes 0 A as 6 A, only silence on RS485 stops the car. So
-"off" with a car plugged in means stopping TWCManager. Meanwhile the guard itself
-asks the charger whether the car is still there, which offers no power.
+"off" with a car plugged in means stopping TWCManager. Only a car that has stopped by
+itself keeps 6 A on offer: while the guard talks, it sees when the car is unplugged.
 """
 import json
 import logging
@@ -29,6 +29,7 @@ PAUSE = 900  # s the floor heating stays off when the house alone fills phase 1
 LEASE = 90  # s until TWCManager falls back to 0 A unless this script renews
 LINK = 20  # s after linking or a new offer until the state tells whether a car is there
 RECHECK = 900  # s between checks at 0 A whether an idle car is still there
+DONE = 300  # s a car takes nothing of the power on offer before it counts as finished
 QUIET = 120  # s of silence before asking for the plug: the car stops after 60
 EVCC_LOST = 900  # s without evcc before charging at night on our own
 NIGHT = range(0, 7)  # local hours for that
@@ -88,20 +89,16 @@ class Link:
         self.talk, self.since, self.plugged = True, now, None  # not known yet
         self.offer = 0
         self.checking, self.recheck = False, float("-inf")
-        self.there = True  # whether 2 would be news: not after a look that found the car
+        self.idle_since, self.finished = None, False  # the car takes nothing although it could
 
     def may_ask(self, now):
         return not self.talk and now - self.since >= QUIET
 
-    def step(self, now, state, offer, plug=None):
-        """state is None while the charger is silent, plug is what it answers then.
+    def step(self, now, state, offer, car=0.0, room=False):
+        """state is None while the charger is silent. room: 6 A more fit under the fuse.
 
-        Without a master the charger reports 1 or 3 with a car and 2 once it is gone,
-        but can also say 2 with a car. So 2 only starts a check, and one that finds the
-        car is the last until the next charge: each can start the car.
-
-        self.offer is what to send: 0 A while checking. State 0 means "no car" only
-        at 0 A, with power on offer an idle car gives it too.
+        self.offer is what to send: 0 A while checking, 6 A to a car that has finished.
+        State 0 means "no car" only at 0 A, with power on offer an idle car gives it too.
         """
         if state is not None and now - self.since >= LINK:
             if state or not self.offer:
@@ -109,14 +106,19 @@ class Link:
             elif now >= self.recheck:
                 self.checking, self.recheck = True, now + RECHECK
         if self.checking and state is None and not offer and now - self.since >= LINK:
-            # no answer to wait for, and only silence stops the car
-            self.checking, self.there = False, True
-        if offer or not self.plugged:
-            self.there = True
-        elif plug not in (None, 1, 3) and self.there and now >= self.recheck:
-            self.checking, self.recheck, self.there = True, now + RECHECK, False
+            self.checking = False  # no answer to wait for, and only silence stops the car
+        if not self.talk or self.plugged is False or car > 1:
+            self.idle_since, self.finished = None, False
+        elif state is None:
+            self.idle_since = None  # not known what the car takes
+        elif self.idle_since is None:
+            self.idle_since = now if self.offer else None
+        elif now - self.idle_since >= DONE:
+            self.finished = True
         if self.checking:
             offer = 0
+        elif not offer and self.finished and room:
+            offer = MIN
         # the car holds its last current for a minute of silence: lower it to 6 A first
         talk = self.checking or bool(offer or self.offer) or not self.plugged
         if offer != self.offer or talk != self.talk:
@@ -280,9 +282,7 @@ def main():
         now = time.monotonic()
         charger = attempt("charger", read_charger, twc) if link.talk else None
         phases = attempt("IoTaWatt", read_phases, iotawatt)
-        # last: TWCManager has really stopped. Room: a car still there takes 6 A in a check
-        ask = (last == (False, 0) and link.may_ask(now)
-               and phases is not None and max(phases) + MIN <= FUSE)
+        ask = last == (False, 0) and link.may_ask(now)  # last: TWCManager has really stopped
         plug = attempt("plug", read_plug, "/dev/ttyUSB0", twc_id) if ask else None
         if plug not in (None, last_plug):
             log.info("plug state %s", plug)
@@ -295,7 +295,8 @@ def main():
 
         state, car = charger or (0, 0)
         offer = guard.step(now, phases, car, wanted)
-        talk = link.step(now, charger and state, offer, plug)
+        room = phases is not None and max(phases) + MIN <= FUSE
+        talk = link.step(now, charger and state, offer, car, room)
         offer = link.offer
         if (talk, offer) != last:
             log.info("offer %s A%s (evcc %s A, phases %s, car %s A)", offer,
@@ -314,6 +315,8 @@ def main():
         if letter and (charger or not talk):
             status = {"status": "ABC".index(letter), "state": state,
                       "enabled": int(wanted >= MIN), "offer": offer, "car": car}
+            if plug is not None:
+                status["plug"] = plug  # only for the graph: it changes by itself
             attempt("status", post_status, emoncms, headers, status)
         # without an answer the car may be part of the load: then only more than FUSE counts
         car_share = car if charger or not link.talk else MIN
