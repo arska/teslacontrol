@@ -1,0 +1,22 @@
+[Unit]
+Description=Limit the Wall Connector to what the main fuse has left
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# root only to start and stop twcmanager
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+EnvironmentFile=/etc/twc-guard.env
+ExecStart=/usr/bin/python3 -u /usr/local/lib/twc_guard.py
+# no guard, no charging: without TWCManager the Wall Connector stops
+ExecStopPost=/usr/bin/systemctl stop --no-block twcmanager
+Restart=always
+RestartSec=5
+OOMScoreAdjust=-800
+
+[Install]
+WantedBy=multi-user.target

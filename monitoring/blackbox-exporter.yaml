@@ -59,7 +59,7 @@ spec:
     spec:
       containers:
         - name: blackbox-exporter
-          image: dockerhub.vshn.net/prom/blackbox-exporter:v0.28.0
+          image: dockerhub.vshn.net/prom/blackbox-exporter:v0.30.0
           args:
             - --config.file=/etc/blackbox/blackbox.yml
           ports:

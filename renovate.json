@@ -1,7 +1,8 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
-    "config:recommended"
+    "config:recommended",
+    "helpers:pinGitHubActionDigests"
   ],
   "registryAliases": {
     "dockerhub.vshn.net": "docker.io"
@@ -9,7 +10,7 @@
   "customManagers": [
     {
       "customType": "regex",
-      "fileMatch": ["emoncms/docker/Dockerfile"],
+      "managerFilePatterns": ["/^emoncms/docker/Dockerfile$/"],
       "matchStrings": ["# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\nARG \\w+=(?<currentValue>\\S+)"],
       "extractVersionTemplate": "^(?<version>.+)$"
     }
@@ -20,8 +21,15 @@
       "automerge": true
     },
     {
+      "description": "Actions run next to the cluster token and the secrets key: a person merges them, after a week in which a bad release gets noticed",
       "matchManagers": ["github-actions"],
-      "automerge": true
+      "automerge": false,
+      "minimumReleaseAge": "7 days"
+    },
+    {
+      "description": "No test covers the apps themselves, so a person merges these",
+      "matchManagers": ["kubernetes"],
+      "automerge": false
     },
     {
       "description": "PHP 8.x releases count as minor, but emoncms 11 and 12 are only tested up to PHP 8.4",
@@ -29,5 +37,8 @@
       "automerge": false,
       "allowedVersions": "<8.6"
     }
-  ]
+  ],
+  "kubernetes": {
+    "managerFilePatterns": ["/^(emoncms|evcc|grafana|monitoring|oauth2-proxy|teslamate)/[^/]+\\.yaml$/"]
+  }
 }

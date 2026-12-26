@@ -14,7 +14,7 @@ Plain Kubernetes/OpenShift manifests in per-app directories. No Helm, no Kustomi
 - **teslamate**: data logging with managed VSHNPostgreSQL, web UI exposed via oauth2-proxy
 - **emoncms**: energy monitoring receiving IoTaWatt data, custom rootless Docker image on GHCR, VSHNMariaDB for metadata, PVC for PHPFina feed data
 - **oauth2-proxy**: instances per app sharing Google OAuth credentials
-- **monitoring**: PrometheusRule + AlertmanagerConfig with Telegram alerts, plus a blackbox exporter probing every app (`monitoring/blackbox-exporter.yaml`, `monitoring/probe.yaml`), and a json_exporter turning evcc's `/api/state` into `evcc_loadpoint_*` metrics (`monitoring/json-exporter.yaml`)
+- **monitoring**: PrometheusRule + AlertmanagerConfig with Telegram alerts, plus a blackbox exporter probing every app (`monitoring/blackbox-exporter.yaml`, `monitoring/probe.yaml`), a small exporter for the fuse guard's last status (`monitoring/twc-exporter.yaml`), and a json_exporter turning evcc's `/api/state` into `evcc_loadpoint_*` metrics (`monitoring/json-exporter.yaml`)
 
 ## Deployment Environment
 
@@ -83,15 +83,15 @@ done
 
 A changed Secret or ConfigMap does not restart the pods that read it, and evcc, json_exporter and blackbox_exporter only read their config at startup. CI restarts each of them when `oc apply` reports its config object as `configured`. json_exporter ran on its 2026-11-10 config until 2026-11-25 before this existed. A loadpoint or meter changed in the evcc UI also needs `oc rollout restart deploy/evcc`.
 
-Note: `oc apply` does not update `spec.host` on existing Routes/Ingress. To change hostnames, delete and recreate. OpenShift auto-creates Routes from Ingresses — the `insecureEdgeTerminationPolicy` annotation on Ingresses is ignored, so API routes must be patched after apply.
+Note: `oc apply` does not update `spec.host` on existing Routes/Ingress. To change hostnames, delete and recreate. OpenShift auto-creates Routes from Ingresses and ignores an `insecureEdgeTerminationPolicy` annotation there, so API routes must be patched after apply.
 
 ## Docker Images
 
-Most images use `dockerhub.vshn.net` proxy prefix to bypass Docker Hub pull limits. Exceptions: oauth2-proxy uses `quay.io/oauth2-proxy/oauth2-proxy` (not on Docker Hub), emoncms uses `ghcr.io/arska/emoncms` (custom-built, pushed by `.github/workflows/build-emoncms.yaml`).
+Most images use `dockerhub.vshn.net` proxy prefix to bypass Docker Hub pull limits. Grafana logs in to the TeslaMate database as `grafana`, a read-only user that its init container creates with a new password at every start. Exceptions to the proxy prefix: oauth2-proxy uses `quay.io/oauth2-proxy/oauth2-proxy` (not on Docker Hub), emoncms uses `ghcr.io/arska/emoncms` (custom-built, pushed by `.github/workflows/build-emoncms.yaml`).
 
 ## Renovate
 
-Configured for auto-merging minor and patch updates, plus GitHub Actions updates. Uses `registryAliases` mapping `dockerhub.vshn.net` to `docker.io`. Custom regex manager tracks `emoncms/emoncms` GitHub tags for the `EMONCMS_VERSION` ARG in the Dockerfile.
+Auto-merges minor and patch updates of the emoncms image, which a test covers. A person merges GitHub Actions (pinned to commits, they run next to the secrets key) and the app images in the manifests. Uses `registryAliases` mapping `dockerhub.vshn.net` to `docker.io`. Custom regex manager tracks `emoncms/emoncms` GitHub tags for the `EMONCMS_VERSION` ARG in the Dockerfile.
 
 ## Telegram
 
@@ -123,7 +123,7 @@ Alerting rules live in `monitoring/prometheusrule.yaml` and route to Telegram vi
 
 **evcc alerts go through Prometheus, not evcc messaging.** evcc has no notification event for "vehicle limit below charging goal" (the UI computes it in the browser), and `messenger/hub.go` overwrites the `vehicleLimitSoc` template attribute with evcc's own per-vehicle limit setting, so a message template cannot see the car's real limit. `EvccVehicleLimitTooLow` compares `evcc_loadpoint_vehicle_limit_soc` against the plan SOC and any evcc limit below 100%. The car's limit is only as fresh as evcc's last vehicle poll.
 
-**Load management keeps the 35A main fuse from tripping.** An evcc circuit (`maxCurrent: 34`) reads per-phase house current from emoncms and throttles the Tesla (see `docs/load-management.md`; the config itself is in `evcc/secret.sops.yaml`). If the circuit meter errors for longer than its timeout, evcc reports the circuit current as MaxFloat64 and stops charging. That is deliberate fail-safe behaviour, which is why `EvccCircuitOverCurrent` ignores values >= 1e6 and `EvccCircuitMeterStale` reports them.
+**Load management keeps the 35A main fuse from tripping.** The fuse guard on the Raspberry Pi does it (`pi/`, `docs/twc-guard.md`). As a second layer, an evcc circuit (`maxCurrent: 34`) reads per-phase house current from emoncms and limits what evcc asks for (see `docs/load-management.md`; the config itself is in `evcc/secret.sops.yaml`). If the circuit meter errors for longer than its timeout, evcc reports the circuit current as MaxFloat64 and stops charging. That is deliberate fail-safe behaviour, which is why `EvccCircuitOverCurrent` ignores values >= 1e6 and `EvccCircuitMeterStale` reports them.
 
 **Two Prometheus instances evaluate our alerts.** Rules in `monitoring/prometheusrule.yaml` run in `openshift-user-workload-monitoring/user-workload`; AppCat's instance-namespace rules run in `openshift-monitoring/k8s`. Both route to our Telegram. `kube_pod_status_ready` and `kubelet_volume_stats_*` were confirmed present in user-workload monitoring on 2026-08-24, so the pod and PVC rules do work for resources in `arska-teslacontrol`. `PlatformMetricsUnavailable` is the canary that catches it if that ever stops being true, because the failure mode is silence rather than an error.
 
