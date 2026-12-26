@@ -91,7 +91,7 @@ Most images use `dockerhub.vshn.net` proxy prefix to bypass Docker Hub pull limi
 
 ## Renovate
 
-Auto-merges minor and patch updates of the emoncms image, which a test covers. A person merges GitHub Actions (pinned to commits, they run next to the secrets key) and the app images in the manifests. Uses `registryAliases` mapping `dockerhub.vshn.net` to `docker.io`. Custom regex manager tracks `emoncms/emoncms` GitHub tags for the `EMONCMS_VERSION` ARG in the Dockerfile.
+Auto-merges minor and patch updates of the emoncms image, which a test covers. PHP stays on 8.4 until emoncms tests a newer one (`allowedVersions`). A person merges GitHub Actions (pinned to commits, they run next to the secrets key) and the app images in the manifests. Uses `registryAliases` mapping `dockerhub.vshn.net` to `docker.io`. Custom regex manager tracks `emoncms/emoncms` GitHub tags for the `EMONCMS_VERSION` ARG in the Dockerfile.
 
 ## Telegram
 
