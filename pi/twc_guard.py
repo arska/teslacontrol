@@ -161,12 +161,10 @@ class Preheat:
             return wanted
         if not link.talk:  # stopped for lack of room: only evcc starts it again
             self.until = min(self.until, now)
-        over = now >= self.until
-        if over and sure:
-            self.until = None
         if self.on and sure:
             return wanted
-        return 0 if over else MIN
+        # stays set when over: evcc may still switch on briefly, that must not start the car
+        return 0 if now >= self.until else MIN
 
 
 class Relief:

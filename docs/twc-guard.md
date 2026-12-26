@@ -64,6 +64,7 @@ data is up to 15 minutes old, so its first "off" may be wrong. Therefore:
   preheating. It logs "charger logic error: disabled but charging" then.
 - After 20 minutes only evcc's request counts. Without one, also while Tesla does not
   answer, the guard goes silent. Charging by mistake costs about 1.4 kWh.
+  Until the car is unplugged, a request still has to last 2 minutes.
 
 A car that evcc stopped before it was finished gets power only once evcc sees the
 preheating, up to about 15 minutes late. evcc needs two settings for all this: "Disable

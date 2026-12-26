@@ -356,6 +356,19 @@ class PreheatTest(unittest.TestCase):
         self.run_for(30, flapping)
         self.assertFalse(self.link.talk)
 
+    def test_evcc_switching_on_briefly_after_the_20_minutes_does_not_restart_the_car(self):
+        """The car still charges for a minute after the guard went silent, and evcc sees that."""
+        self.demand = 16
+        self.run_for(1230, 0)
+        self.assertFalse(self.link.talk)
+        self.run_for(30, 16)
+        self.assertFalse(self.link.talk)
+        self.run_for(600, 0)
+        self.run_for(30, 16)
+        self.assertFalse(self.link.talk)
+        self.run_for(300, 16)
+        self.assertEqual(self.link.offer, 16)
+
     def test_evcc_that_sees_the_preheating_keeps_it_going(self):
         self.demand, start = 16, self.now
         offers = self.run_for(3600, lambda now: 6 if now > start + 900 else 0)
