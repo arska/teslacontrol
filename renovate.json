@@ -32,10 +32,9 @@
       "automerge": false
     },
     {
-      "description": "PHP 8.x releases count as minor, but emoncms 11 and 12 are only tested up to PHP 8.4",
+      "description": "PHP 8.x releases count as minor, but emoncms 12 is only tested up to PHP 8.4. A regex, because in a range like <8.5 the suffix -apache counts as a pre-release and nothing matches. Raise this once its .github/workflows/PHP.yml lists 8.5",
       "matchPackageNames": ["docker.io/library/php"],
-      "automerge": false,
-      "allowedVersions": "<8.6"
+      "allowedVersions": "/^8\\.4\\./"
     }
   ],
   "kubernetes": {
