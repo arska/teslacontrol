@@ -1,4 +1,5 @@
-# When the fuse guard on the Raspberry Pi last wrote its status to emoncms.
+# When the fuse guard on the Raspberry Pi last wrote its status to emoncms, and when it
+# last reached the floor heating's Shelly.
 # Not json_exporter: that would send the emoncms key to any target it is asked for.
 apiVersion: v1
 kind: ConfigMap
@@ -31,8 +32,12 @@ data:
             key = re.search(r"apikey=([0-9a-f]{32})", open("/evcc/evcc.yaml").read())[1]
             request = urllib.request.Request(URL, headers={"Authorization": "Bearer " + key})
             with urllib.request.urlopen(request, timeout=5) as response:
-                time = int(json.load(response)["status"]["time"])
-            return b"twc_guard_last_status_timestamp_seconds %d\n" % time
+                inputs = json.load(response)
+            body = b"twc_guard_last_status_timestamp_seconds %d\n" % int(inputs["status"]["time"])
+            # may be missing: that must not hide the guard's own time
+            if shelly := inputs.get("shelly", {}).get("time"):
+                body += b"twc_shelly_last_success_timestamp_seconds %d\n" % int(shelly)
+            return body
 
         def log_message(self, *args):
             pass

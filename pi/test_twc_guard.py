@@ -566,6 +566,40 @@ class HeatingTest(unittest.TestCase):
         self.assertEqual(self.paused([33, 1, 1], None, SHELLY_URL="y"), [])
         self.assertEqual(self.paused([35, 1, 1], None, SHELLY_URL="y"), ["y"])
 
+    def reported(self, seconds, http, **shelly):
+        """The times at which main() reports that the Shelly answered."""
+        clock, reported = [0], []
+
+        def sleep(_):
+            clock[0] += 10
+            if clock[0] > seconds:
+                raise KeyboardInterrupt
+
+        def post_status(_url, _headers, values):
+            if values.get("shelly"):
+                reported.append(clock[0])
+
+        env = dict.fromkeys(("IOTAWATT_URL", "EMONCMS_URL", "EMONCMS_KEY"), "x") | {"TWC_ID": "1305"}
+        with mock.patch.dict("os.environ", env | shelly), mock.patch.multiple(
+                twc_guard, set_link=mock.DEFAULT, read_charger=lambda _: (1, 6.0),
+                read_phases=lambda _: [1, 1, 1], read_request=lambda *_: {"enable": 1},
+                offer_charger=mock.DEFAULT, post_status=post_status, http=http), \
+                mock.patch("time.monotonic", lambda: clock[0]), mock.patch("time.sleep", sleep), \
+                self.assertRaises(KeyboardInterrupt):
+            twc_guard.main()
+        return reported
+
+    def test_reports_every_5_minutes_that_the_shelly_answers(self):
+        times = self.reported(700, lambda url: b'{"output": false}', SHELLY_URL="http://shelly")
+        self.assertEqual(times[1:], [times[0] + 300, times[0] + 600])
+
+    def test_does_not_report_a_shelly_that_is_gone_or_not_set(self):
+        gone = mock.Mock(side_effect=OSError("timed out"))
+        self.assertEqual(self.reported(700, gone, SHELLY_URL="http://shelly"), [])
+        self.assertEqual(gone.call_count, 3)
+        self.assertEqual(self.reported(700, gone), [])
+        self.assertEqual(gone.call_count, 3)
+
     def test_works_without_a_shelly(self):
         self.assertEqual(self.paused([34, 1, 1], 0.0), [])
 
