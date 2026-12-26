@@ -4,7 +4,7 @@ import unittest
 from unittest import mock
 
 import twc_guard
-from twc_guard import Guard, Link, Relief, car_status, parse_request, wanted_amps
+from twc_guard import Guard, Link, Preheat, Relief, car_status, parse_request, wanted_amps
 
 
 class House:
@@ -247,11 +247,30 @@ class FinishedTest(unittest.TestCase):
         self.assertEqual(link.offer, 0)
         self.assertFalse(link.step(2010, 9, 0, car=0, room=True))
 
-    def test_a_short_pause_is_not_finished(self):
+    def stopping(self):
+        """evcc switches off 290 s after the car stopped by itself."""
         link = Link(0)
         link.step(30, 1, 16, car=16)
         link.step(1000, 3, 16, car=0)
         link.step(1290, 3, 0, car=0, room=True)
+        return link
+
+    def test_waits_for_the_rest_of_the_5_minutes_when_evcc_stops(self):
+        link = self.stopping()
+        self.assertEqual((link.offer, link.finished), (6, False))
+        link.step(1300, 3, 0, car=0, room=True)
+        self.assertEqual((link.offer, link.finished), (6, True))
+
+    def test_a_short_pause_is_not_finished(self):
+        link = self.stopping()
+        link.step(1295, 1, 0, car=5, room=True)
+        self.assertEqual((link.offer, link.finished), (0, False))
+        self.assertFalse(link.step(1305, 1, 0, car=5, room=True))
+
+    def test_a_car_that_has_not_charged_yet_is_not_waited_for(self):
+        link = Link(0)
+        link.step(30, 9, 16, car=0)
+        link.step(60, 9, 0, car=0, room=True)
         self.assertEqual(link.offer, 0)
 
     def test_goes_silent_and_stays_so_without_room_under_the_fuse(self):
@@ -290,6 +309,114 @@ class FinishedTest(unittest.TestCase):
         link.step(1310, 3, 0, car=0, room=True)
         self.assertTrue(link.step(1320, None, 0, room=True))
         self.assertEqual(link.offer, 6)
+
+
+class PreheatTest(unittest.TestCase):
+    """main()'s chain with a car that has finished and then draws power again."""
+
+    def setUp(self):
+        self.guard, self.link, self.preheat = Guard(), Link(0), Preheat()
+        self.now, self.car, self.demand, self.load = 0, 0, 16, 5
+        self.run_for(600, 16)
+        self.demand = 0
+        self.run_for(600, 16)
+        self.run_for(600, 0)
+        self.assertEqual((self.link.offer, self.link.finished), (6, True))
+
+    def run_for(self, seconds, evcc):
+        """evcc: amps, or a function of the time. Returns the offers."""
+        offers = []
+        for _ in range(seconds // 10):
+            self.now += 10
+            wanted = evcc(self.now) if callable(evcc) else evcc
+            phases = [self.load + self.car, self.car, self.car]
+            state = (1 if self.car else 3) if self.link.talk else None
+            asked = self.preheat.step(self.now, wanted, self.car, self.link)
+            offer = self.guard.step(self.now, phases, self.car, asked)
+            self.link.step(self.now, state, offer, self.car, max(phases) + 6 <= 34)
+            self.car = min(self.link.offer, self.demand) if self.link.talk else 0
+            offers.append(self.link.offer)
+        return offers
+
+    def test_6_a_for_20_minutes_without_evcc_then_silence(self):
+        self.demand = 16
+        self.assertEqual(set(self.run_for(1200, 0)), {6})
+        self.run_for(30, 0)
+        self.assertFalse(self.link.talk)
+        self.run_for(3600, 0)
+        self.assertFalse(self.link.talk)
+
+    def test_evcc_going_back_and_forth_changes_nothing(self):
+        """It switches on when the car charges while off, and off again without preheating."""
+        def flapping(now):
+            return 16 if now // 30 % 3 == 0 else 0
+        self.demand = 16
+        self.run_for(10, 0)
+        self.assertEqual(set(self.run_for(1190, flapping)), {6})
+        self.run_for(30, flapping)
+        self.assertFalse(self.link.talk)
+
+    def test_evcc_switching_on_briefly_after_the_20_minutes_does_not_restart_the_car(self):
+        """The car still charges for a minute after the guard went silent, and evcc sees that."""
+        self.demand = 16
+        self.run_for(1230, 0)
+        self.assertFalse(self.link.talk)
+        self.run_for(30, 16)
+        self.assertFalse(self.link.talk)
+        self.run_for(600, 0)
+        self.run_for(30, 16)
+        self.assertFalse(self.link.talk)
+        self.run_for(300, 16)
+        self.assertEqual(self.link.offer, 16)
+
+    def test_evcc_that_sees_the_preheating_keeps_it_going(self):
+        self.demand, start = 16, self.now
+        offers = self.run_for(3600, lambda now: 6 if now > start + 900 else 0)
+        self.assertEqual(set(offers), {6})
+        self.demand = 0
+        self.run_for(400, 6)
+        self.run_for(600, 0)
+        self.assertEqual((self.link.offer, self.link.finished), (6, True))
+
+    def test_a_lasting_request_gets_its_amps(self):
+        self.demand = 16
+        self.run_for(60, 0)
+        offers = self.run_for(400, 16)
+        self.assertEqual((offers[0], offers[-1]), (6, 16))
+        self.assertEqual(self.run_for(300, 0)[-1], 6)
+
+    def test_preheating_that_began_before_evcc_switched_off(self):
+        self.run_for(300, 16)
+        self.demand = 16
+        self.run_for(300, 16)
+        self.assertEqual(set(self.run_for(600, 0)), {6})
+
+    def test_ends_soon_enough_for_a_second_time(self):
+        self.demand = 16
+        self.run_for(600, 0)
+        self.demand = 0
+        self.run_for(1800, 0)
+        self.demand = 16
+        self.assertEqual(set(self.run_for(1200, 0)), {6})
+
+    def test_the_fuse_comes_first_and_only_evcc_starts_it_again(self):
+        self.demand = 16
+        self.run_for(60, 0)
+        self.load = 32
+        self.run_for(120, 0)
+        self.assertFalse(self.link.talk)
+        self.load = 5
+        self.run_for(1200, 0)
+        self.assertFalse(self.link.talk)
+        self.run_for(300, 16)
+        self.assertEqual(self.link.offer, 16)
+
+    def test_an_unplug_ends_it(self):
+        self.demand = 16
+        self.run_for(60, 0)
+        self.link.plugged = False
+        self.assertEqual(self.preheat.step(self.now + 10, 0, 0, self.link), 0)
+        self.assertEqual(self.preheat.step(self.now + 20, 16, 0, self.link), 16)
 
 
 class PlugTest(unittest.TestCase):

@@ -47,10 +47,29 @@ in.
 **A car that has finished keeps 6 A on offer.** Once the car has taken nothing for 5
 minutes although it could, silence is not needed to stop it. So the guard keeps talking
 after evcc switches off, and sees an unplug: usually within a minute, at most 15 minutes
-after the last look at 0 A. When the car wants
-power again (preheating, a higher limit) or a phase has no room for 6 A, the guard goes
-silent as usual, until evcc next asks for power. On 2026-12-24 the finished car stood
-like this for two hours: the state was 3, once 0, and the look at 0 A found the car.
+after the last look at 0 A. If evcc switches off within those 5 minutes, the guard waits
+for the rest of them. When a phase has no room for 6 A, the guard goes silent as usual,
+until evcc next asks for power. On 2026-12-24 the finished car stood like this for two
+hours: the state was 3, once 0, and the look at 0 A found the car.
+
+**Preheating gets power, also without evcc.** When a finished car draws power again, it
+preheats, or it charges because its limit was raised. The guard cannot tell which, evcc
+can: while Tesla reports preheating, "smart" asks for the minimum current. But its Tesla
+data is up to 15 minutes old, so its first "off" may be wrong. Therefore:
+
+- The car gets 6 A (about 4 kW) for 20 minutes, whatever evcc says and under the same
+  fuse limit. The battery may have to help while it is cold.
+- A request that lasts 2 minutes counts at once, with the amps evcc asks for. Shorter
+  ones do not: evcc switches on when a car charges while off, and off again if it sees no
+  preheating. It logs "charger logic error: disabled but charging" then.
+- After 20 minutes only evcc's request counts. Without one, also while Tesla does not
+  answer, the guard goes silent. Charging by mistake costs about 1.4 kWh.
+  Until the car is unplugged, a request still has to last 2 minutes.
+
+A car that evcc stopped before it was finished gets power only once evcc sees the
+preheating, up to about 15 minutes late. evcc needs two settings for all this: "Disable
+climater detection" off on the vehicle, and update behaviour "connected" on the
+loadpoint. Read in the source of evcc 0.321.1, not yet seen with the car.
 
 **Known gap:** while the guard is silent, an unplug is missed until evcc next asks for
 power. That is a car that evcc stopped, or that waits for cheap hours. The charger does
@@ -212,3 +231,4 @@ car from 16 to 10 A, and the phase was back at 33 A in the next 10 s reading.
 ## Not tested yet
 
 - Whether the car still starts after a third stop in one session.
+- Preheating with a finished car, and whether evcc notices it within the 20 minutes.
