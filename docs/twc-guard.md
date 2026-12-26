@@ -18,6 +18,7 @@ Tesla is unreachable.
 | TWCManager or the Pi | the Wall Connector stops by itself after a minute without a master |
 | internet or emoncms | the last request stays for 15 minutes, then 16 A from 00:00 to 07:00 |
 | twc_guard.py or the Pi for 10 minutes | the alert `TwcGuardSilent` arrives on Telegram |
+| the floor heating's Shelly for 30 minutes | no pauses; the alert `FloorHeatingShellyUnreachable` arrives on Telegram |
 | evcc alone | the last request stays; the evcc alerts report it |
 
 After a stop for lack of room the guard waits 15 minutes, because the car
@@ -201,7 +202,8 @@ still has its 6 A.
 - On the data of those 30 days this leaves 2 minutes above 34 A, at up to 36 A, for
   about 80 pauses. It assumes that the Shelly switches both floors on phase 1.
 
-Give the Shelly a fixed address in the router.
+Give the Shelly a fixed address in the router. The guard asks it every 5 minutes and
+reports an answer to emoncms as the input `shelly`; its time feeds the alert.
 
 ## TeslaMate
 

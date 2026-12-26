@@ -27,6 +27,7 @@ SETTLE = 20  # s until meter and car agree again after a change
 STEADY = 60  # s a change must last before the offer rises or charging stops
 HOLD = 900  # s before restarting: the car refuses after a few stops in a session
 PAUSE = 900  # s the floor heating stays off when the house alone fills phase 1
+SHELLY_CHECK = 300  # s between looks whether the floor heating's Shelly answers, for the alert
 LEASE = 90  # s until TWCManager falls back to 0 A unless this script renews
 LINK = 20  # s after linking or a new offer until the state tells whether a car is there
 RECHECK = 900  # s between checks at 0 A whether an idle car is still there
@@ -268,9 +269,13 @@ def offer_charger(url, amps):
         http(url + "/api/cancelChargeNow", b"{}")
 
 
+def heating_on(url):
+    return json.loads(http(url + "/rpc/Switch.GetStatus?id=0"))["output"]
+
+
 def pause_heating(url):
     """The Shelly's own timer ends the pause; an "off" from its price script cancels it."""
-    if json.loads(http(url + "/rpc/Switch.GetStatus?id=0"))["output"]:
+    if heating_on(url):
         off = url + "/rpc/Switch.Set?id=0&on=false"
         if not json.loads(http(off + f"&toggle_after={PAUSE}"))["was_on"]:
             http(off)  # the script was faster: without this the timer would undo its "off"
@@ -317,7 +322,7 @@ def main():
 
     guard, link, relief, preheat = Guard(), Link(time.monotonic()), Relief(), Preheat()
     wanted, last_evcc, last, renewed = 0, time.monotonic(), None, 0
-    last_plug = None
+    last_plug, shelly_checked = None, float("-inf")
     while True:
         now = time.monotonic()
         charger = attempt("charger", read_charger, twc) if link.talk else None
@@ -357,6 +362,10 @@ def main():
                       "enabled": int(wanted >= MIN), "offer": offer, "car": car}
             if plug is not None:
                 status["plug"] = plug  # only for the graph: it changes by itself
+            if shelly and now - shelly_checked >= SHELLY_CHECK:
+                shelly_checked = now
+                if attempt("Shelly", heating_on, shelly) is not None:
+                    status["shelly"] = 1  # emoncms keeps the time of the last one
             attempt("status", post_status, emoncms, headers, status)
         # without an answer the car may be part of the load: then only more than FUSE counts
         car_share = car if charger or not link.talk else MIN

@@ -178,6 +178,22 @@ spec:
           annotations:
             summary: "The car charger's Raspberry Pi is not reporting"
             description: "No status from the fuse guard for more than 10 minutes, so the car probably does not charge. Check the Pi, its network and the Wall Connector's breakers, then emoncms and the twc-exporter pod."
+        # The guard asks the Shelly every 5 minutes. The Wi-Fi there loses packets, so
+        # only half an hour without an answer counts. When the guard itself is silent,
+        # TwcGuardSilent says so and nothing is known about the Shelly.
+        - alert: FloorHeatingShellyUnreachable
+          expr: |
+            (
+              time() - twc_shelly_last_success_timestamp_seconds > 1800
+              or absent(twc_shelly_last_success_timestamp_seconds)
+            )
+            and on() time() - twc_guard_last_status_timestamp_seconds < 600
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "The floor heating's Shelly does not answer the Raspberry Pi"
+            description: "No answer for more than 30 minutes, so the fuse guard cannot pause the floor heating when phase 1 is overloaded. Check the Shelly's power and Wi-Fi, and that its address still matches SHELLY_URL in /etc/twc-guard.env on the Pi."
         # Canary. User-workload monitoring scrapes our own workloads, so it need
         # not carry kube-state-metrics or kubelet series at all. Verified present
         # on 2026-08-24: this stayed silent while ProbeFailed fired from this same
