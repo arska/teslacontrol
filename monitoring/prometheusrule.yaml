@@ -179,12 +179,12 @@ spec:
             summary: "The car charger's Raspberry Pi is not reporting"
             description: "No status from the fuse guard for more than 10 minutes, so the car probably does not charge. Check the Pi, its network and the Wall Connector's breakers, then emoncms and the twc-exporter pod."
         # The guard asks the Shelly every 5 minutes. The Wi-Fi there loses packets, so
-        # only half an hour without an answer counts. When the guard itself is silent,
+        # only half an hour without an answer counts: 20 minutes and "for". When the guard is silent,
         # TwcGuardSilent says so and nothing is known about the Shelly.
         - alert: FloorHeatingShellyUnreachable
           expr: |
             (
-              time() - twc_shelly_last_success_timestamp_seconds > 1800
+              time() - twc_shelly_last_success_timestamp_seconds > 1200
               or absent(twc_shelly_last_success_timestamp_seconds)
             )
             and on() time() - twc_guard_last_status_timestamp_seconds < 600
