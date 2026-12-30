@@ -462,7 +462,7 @@ class LoopTest(unittest.TestCase):
 
         env = dict.fromkeys(("IOTAWATT_URL", "EMONCMS_URL", "EMONCMS_KEY"), "x") | {"TWC_ID": "1305"}
         with mock.patch.dict("os.environ", env), mock.patch.multiple(
-                twc_guard, set_link=set_link, read_charger=lambda _: (9, 0.0),
+                twc_guard, set_link=set_link, read_charger=lambda _: (9, 0.0, ""),
                 read_phases=lambda _: [1, 1, 1], read_request=lambda *_: {"enable": 0},
                 offer_charger=mock.DEFAULT, post_status=lambda *args: self.posted.append(args[-1].get("plug")),
                 read_plug=read_plug), \
@@ -526,15 +526,56 @@ class LostChargerTest(unittest.TestCase):
         self.assertEqual(self.restarts(lambda now: None, restart=mock.Mock(side_effect=OSError)), [300, 600])
 
     def test_an_answer_starts_the_5_minutes_over(self):
-        self.assertEqual(self.restarts(lambda now: (9, 0.0) if now == 200 else None), [500])
+        self.assertEqual(self.restarts(lambda now: (9, 0.0, "") if now == 200 else None), [500])
 
     def test_trusts_the_state_only_a_while_after_a_slow_restart(self):
-        self.restarts(lambda now: (0, 0.0) if now > 300 else None, enable=0, takes=25)
+        self.restarts(lambda now: (0, 0.0, "") if now > 300 else None, enable=0, takes=25)
         self.assertGreaterEqual(self.posted[0], 325 + twc_guard.LINK)
 
     def test_never_while_silent_on_purpose(self):
         """It would start the car for a moment."""
-        self.assertEqual(self.restarts(lambda now: (9, 0.0), enable=0), [])
+        self.assertEqual(self.restarts(lambda now: (9, 0.0, ""), enable=0), [])
+
+
+class VehicleTest(unittest.TestCase):
+    OWN, OTHER = "5YJSA7E27FF000001", "5YJSA7E27FF000002"
+
+    def flags(self, vins, **env):
+        """The "vehicle" main() reports for each VIN the charger gives."""
+        clock, flags = [0], []
+
+        def sleep(_):
+            clock[0] += 10
+            if clock[0] == 10 * len(vins):
+                raise KeyboardInterrupt
+
+        env |= dict.fromkeys(("IOTAWATT_URL", "EMONCMS_URL", "EMONCMS_KEY"), "x") | {"TWC_ID": "1305"}
+        with mock.patch.dict("os.environ", env), mock.patch.multiple(
+                twc_guard, set_link=mock.DEFAULT, read_charger=lambda _: (1, 6.0, vins[clock[0] // 10]),
+                read_phases=lambda _: [1, 1, 1], read_request=lambda *_: {"enable": 1},
+                offer_charger=mock.DEFAULT, post_status=lambda *args: flags.append(args[-1].get("vehicle"))), \
+                mock.patch("time.monotonic", lambda: clock[0]), mock.patch("time.sleep", sleep), \
+                self.assertRaises(KeyboardInterrupt):
+            twc_guard.main()
+        return flags
+
+    def test_tells_the_own_car_from_others(self):
+        self.assertEqual(self.flags(["", self.OWN, "", self.OTHER], CAR_VIN=self.OWN.lower() + " "), [0, 1, 0, 2])
+
+    def test_reports_nothing_without_the_own_vin(self):
+        self.assertEqual(self.flags(["", self.OWN]), [None, None])
+
+    def test_logs_each_charge_once(self):
+        with self.assertLogs("twc-guard") as logs:
+            self.flags(["", self.OWN, self.OWN, "", self.OWN])
+        self.assertEqual([m for m in logs.output if "charging" in m],
+                         [f"INFO:twc-guard:charging car {self.OWN}"] * 2)
+
+    def test_a_charger_without_a_vin_still_counts(self):
+        twc = {"lastHeartbeat": 1, "state": 1, "reportedAmpsActual": 6.0}
+        for extra, vin in (({}, ""), ({"currentVIN": self.OWN}, self.OWN)):
+            with mock.patch.object(twc_guard, "http", return_value=json.dumps({"1305": twc | extra})):
+                self.assertEqual(twc_guard.read_charger("x"), (1, 6.0, vin))
 
 
 class HeatingTest(unittest.TestCase):
@@ -593,7 +634,7 @@ class HeatingTest(unittest.TestCase):
 
         env = dict.fromkeys(("IOTAWATT_URL", "EMONCMS_URL", "EMONCMS_KEY"), "x") | {"TWC_ID": "1305"}
         with mock.patch.dict("os.environ", env | shelly), mock.patch.multiple(
-                twc_guard, set_link=mock.DEFAULT, read_charger=lambda _: None if car is None else (1, car),
+                twc_guard, set_link=mock.DEFAULT, read_charger=lambda _: None if car is None else (1, car, ""),
                 read_phases=lambda _: phases, read_request=lambda *_: {"enable": 1},
                 offer_charger=mock.DEFAULT, post_status=mock.DEFAULT, pause_heating=paused.append), \
                 mock.patch("time.monotonic", lambda: clock[0]), mock.patch("time.sleep", sleep), \
@@ -625,7 +666,7 @@ class HeatingTest(unittest.TestCase):
 
         env = dict.fromkeys(("IOTAWATT_URL", "EMONCMS_URL", "EMONCMS_KEY"), "x") | {"TWC_ID": "1305"}
         with mock.patch.dict("os.environ", env | shelly), mock.patch.multiple(
-                twc_guard, set_link=mock.DEFAULT, read_charger=lambda _: (1, 6.0),
+                twc_guard, set_link=mock.DEFAULT, read_charger=lambda _: (1, 6.0, ""),
                 read_phases=lambda _: [1, 1, 1], read_request=lambda *_: {"enable": 1},
                 offer_charger=mock.DEFAULT, post_status=post_status, http=http), \
                 mock.patch("time.monotonic", lambda: clock[0]), mock.patch("time.sleep", sleep), \
