@@ -204,6 +204,11 @@ def car_status(plugged, amps):
     return None if plugged is None else "B" if plugged else "A"
 
 
+def which_car(vin, own):
+    """0 unknown, 1 our own car, 2 another one."""
+    return 0 if not vin else 1 if vin == own else 2
+
+
 def http(url, data=None, headers={}):
     request = urllib.request.Request(url, data=data, headers=headers)
     with urllib.request.urlopen(request, timeout=5) as response:
@@ -220,10 +225,10 @@ def read_phases(url):
 
 
 def read_charger(url):
-    """State and amps of the Wall Connector, None while it is silent."""
+    """State, amps and the charging car's VIN ("" if unknown), None while the charger is silent."""
     for name, twc in json.loads(http(url + "/api/getSlaveTWCs")).items():
         if name != "total" and twc["lastHeartbeat"] < 30:
-            return int(twc["state"]), float(twc["reportedAmpsActual"])
+            return int(twc["state"]), float(twc["reportedAmpsActual"]), twc.get("currentVIN", "")
     return None
 
 
@@ -323,12 +328,13 @@ def main():
     twc = os.environ.get("TWCMANAGER_URL", "http://127.0.0.1:8080")
     twc_id = os.environ["TWC_ID"]
     shelly = os.environ.get("SHELLY_URL")
+    own_vin = os.environ.get("CAR_VIN", "").upper()
     emoncms = os.environ["EMONCMS_URL"]
     headers = {"Authorization": "Bearer " + os.environ["EMONCMS_KEY"]}
 
     guard, link, relief, preheat = Guard(), Link(time.monotonic()), Relief(), Preheat()
     wanted, last_evcc, last, renewed = 0, time.monotonic(), None, 0
-    last_plug, shelly_checked, heard = None, float("-inf"), time.monotonic()
+    last_vin, last_plug, shelly_checked, heard = "", None, float("-inf"), time.monotonic()
     while True:
         now = time.monotonic()
         charger = attempt("charger", read_charger, twc) if link.talk else None
@@ -350,7 +356,10 @@ def main():
         asked = wanted_amps(request, now - last_evcc, time.localtime().tm_hour)
         wanted = wanted if asked is None else asked
 
-        state, car = charger or (0, 0)
+        state, car, vin = charger or (0, 0, "")
+        if vin and vin != last_vin:
+            log.info("charging car %s", vin)
+        last_vin = vin
         offer = guard.step(now, phases, car, preheat.step(now, wanted, car, link))
         room = phases is not None and max(phases) + MIN <= FUSE
         talk = link.step(now, charger and state, offer, car, room)
@@ -372,6 +381,8 @@ def main():
         if letter and (charger or not talk):
             status = {"status": "ABC".index(letter), "state": state,
                       "enabled": int(wanted >= MIN), "offer": offer, "car": car}
+            if own_vin:
+                status["vehicle"] = which_car(vin, own_vin)
             if plug is not None:
                 status["plug"] = plug  # only for the graph: it changes by itself
             if shelly and now - shelly_checked >= SHELLY_CHECK:

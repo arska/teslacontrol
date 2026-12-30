@@ -88,7 +88,9 @@ opens the contactor without telling the car. TWCManager's docs and
 Tesla then charges only after it was plugged in again. Not tried here.
 
 emoncms gets `status` (0 no car, 1 car, 2 charging), `state`, `offer`, `car` and `plug`
-as inputs of the node `twc`.
+as inputs of the node `twc`, and `vehicle` when `CAR_VIN` is set: 1 our own car, 2 another
+one, 0 unknown. The charger reads the VIN only from a Tesla, and only while it charges. The
+VIN itself stays in the log on the Pi.
 
 The guard trusts the charger's state only 20 s after linking or a new offer.
 State 0 means "no car" only at 0 A, measured on 2026-12-24:
@@ -126,9 +128,10 @@ EMONCMS_URL=https://emoncms.aukia.com
 EMONCMS_KEY=<emoncms read & write key>
 TWC_ID=<the charger's 4 digits, "TWC 1234" in the log of twcmanager>
 SHELLY_URL=http://<shelly>
+CAR_VIN=<our own car's VIN>
 ```
 
-`SHELLY_URL` is optional, see "Floor heating".
+`SHELLY_URL` (see "Floor heating") and `CAR_VIN` are optional.
 
 The guard does not start without the first four, and then nothing charges. So add a new one
 before installing a script that needs it.
