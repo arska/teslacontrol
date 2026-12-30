@@ -337,7 +337,7 @@ def main():
         elif now - heard >= LOST:
             log.warning("no answer from the charger for %s s, restarting TWCManager", LOST)
             attempt("TWCManager", restart_twcmanager)
-            heard = link.since = now  # the state counts only a while after linking
+            heard = link.since = time.monotonic()  # the state counts only a while after linking
         phases = attempt("IoTaWatt", read_phases, iotawatt)
         ask = last == (False, 0) and link.may_ask(now)  # last: TWCManager has really stopped
         plug = attempt("plug", read_plug, "/dev/ttyUSB0", twc_id) if ask else None

@@ -494,9 +494,9 @@ class LoopTest(unittest.TestCase):
 
 
 class LostChargerTest(unittest.TestCase):
-    def restarts(self, charger, enable=1, restart=lambda: None, seconds=700):
+    def restarts(self, charger, enable=1, restart=lambda: None, takes=0, seconds=700):
         """The times at which main() restarts TWCManager. charger: its answer at a given time."""
-        clock, restarts = [0], []
+        clock, restarts, self.posted = [0], [], []
 
         def sleep(_):
             clock[0] += 10
@@ -505,6 +505,7 @@ class LostChargerTest(unittest.TestCase):
 
         def restart_twcmanager():
             restarts.append(clock[0])
+            clock[0] += takes
             restart()
 
         env = dict.fromkeys(("IOTAWATT_URL", "EMONCMS_URL", "EMONCMS_KEY"), "x") | {"TWC_ID": "1305"}
@@ -512,7 +513,7 @@ class LostChargerTest(unittest.TestCase):
                 twc_guard, set_link=mock.DEFAULT, restart_twcmanager=restart_twcmanager,
                 read_charger=lambda _: charger(clock[0]), read_plug=lambda *_: None,
                 read_phases=lambda _: [1, 1, 1], read_request=lambda *_: {"enable": enable},
-                offer_charger=mock.DEFAULT, post_status=mock.DEFAULT), \
+                offer_charger=mock.DEFAULT, post_status=lambda *_: self.posted.append(clock[0])), \
                 mock.patch("time.monotonic", lambda: clock[0]), mock.patch("time.sleep", sleep), \
                 self.assertRaises(KeyboardInterrupt):
             twc_guard.main()
@@ -526,6 +527,10 @@ class LostChargerTest(unittest.TestCase):
 
     def test_an_answer_starts_the_5_minutes_over(self):
         self.assertEqual(self.restarts(lambda now: (9, 0.0) if now == 200 else None), [500])
+
+    def test_trusts_the_state_only_a_while_after_a_slow_restart(self):
+        self.restarts(lambda now: (0, 0.0) if now > 300 else None, enable=0, takes=25)
+        self.assertGreaterEqual(self.posted[0], 325 + twc_guard.LINK)
 
     def test_never_while_silent_on_purpose(self):
         """It would start the car for a moment."""
