@@ -16,8 +16,9 @@ Tesla is unreachable.
 | IoTaWatt | 6 A at once, off after a minute |
 | twc_guard.py | systemd stops TWCManager with it, the car stops after a minute; the guard restarts after 5 s |
 | TWCManager or the Pi | the Wall Connector stops by itself after a minute without a master |
+| the USB adapter stops reading, or the charger does not answer | the guard restarts TWCManager after 5 minutes, and every 5 minutes until the charger answers |
 | internet or emoncms | the last request stays for 15 minutes, then 16 A from 00:00 to 07:00 |
-| twc_guard.py or the Pi for 10 minutes | the alert `TwcGuardSilent` arrives on Telegram |
+| twc_guard.py, the Pi or the charger for 10 minutes | the alert `TwcGuardSilent` arrives on Telegram |
 | the floor heating's Shelly for 30 minutes | no pauses; the alert `FloorHeatingShellyUnreachable` arrives on Telegram |
 | evcc alone | the last request stays; the evcc alerts report it |
 

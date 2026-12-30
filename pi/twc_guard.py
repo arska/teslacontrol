@@ -35,6 +35,7 @@ DONE = 300  # s a car takes nothing of the power on offer before it counts as fi
 PREHEAT = 1200  # s a finished car may draw 6 A again without evcc: longer than evcc's 15 minutes old Tesla data
 SURE = 120  # s evcc's on or off must last after that: it switches back and forth while it looks
 QUIET = 120  # s of silence before asking for the plug: the car stops after 60
+LOST = 300  # s without an answer from the charger before restarting TWCManager
 EVCC_LOST = 900  # s without evcc before charging at night on our own
 NIGHT = range(0, 7)  # local hours for that
 
@@ -287,6 +288,11 @@ def set_link(talk):
     subprocess.run(["systemctl", "start" if talk else "stop", "twcmanager"], check=True, timeout=30)
 
 
+def restart_twcmanager():
+    """It does not notice when the USB adapter stops reading: only opening the port again helps."""
+    subprocess.run(["systemctl", "restart", "twcmanager"], check=True, timeout=30)
+
+
 def parse_request(node):
     """evcc writes only changes, so a missing value means it has not asked for power."""
     values = node if isinstance(node, dict) else {}
@@ -322,10 +328,16 @@ def main():
 
     guard, link, relief, preheat = Guard(), Link(time.monotonic()), Relief(), Preheat()
     wanted, last_evcc, last, renewed = 0, time.monotonic(), None, 0
-    last_plug, shelly_checked = None, float("-inf")
+    last_plug, shelly_checked, heard = None, float("-inf"), time.monotonic()
     while True:
         now = time.monotonic()
         charger = attempt("charger", read_charger, twc) if link.talk else None
+        if charger or not link.talk:
+            heard = now
+        elif now - heard >= LOST:
+            log.warning("no answer from the charger for %s s, restarting TWCManager", LOST)
+            attempt("TWCManager", restart_twcmanager)
+            heard = link.since = now  # the state counts only a while after linking
         phases = attempt("IoTaWatt", read_phases, iotawatt)
         ask = last == (False, 0) and link.may_ask(now)  # last: TWCManager has really stopped
         plug = attempt("plug", read_plug, "/dev/ttyUSB0", twc_id) if ask else None
