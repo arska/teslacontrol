@@ -328,7 +328,7 @@ def main():
     twc = os.environ.get("TWCMANAGER_URL", "http://127.0.0.1:8080")
     twc_id = os.environ["TWC_ID"]
     shelly = os.environ.get("SHELLY_URL")
-    own_vin = os.environ.get("CAR_VIN", "").upper()
+    own_vin = os.environ.get("CAR_VIN", "").strip().upper()
     emoncms = os.environ["EMONCMS_URL"]
     headers = {"Authorization": "Bearer " + os.environ["EMONCMS_KEY"]}
 

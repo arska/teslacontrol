@@ -560,7 +560,7 @@ class VehicleTest(unittest.TestCase):
         return flags
 
     def test_tells_the_own_car_from_others(self):
-        self.assertEqual(self.flags(["", self.OWN, "", self.OTHER], CAR_VIN=self.OWN.lower()), [0, 1, 0, 2])
+        self.assertEqual(self.flags(["", self.OWN, "", self.OTHER], CAR_VIN=self.OWN.lower() + " "), [0, 1, 0, 2])
 
     def test_reports_nothing_without_the_own_vin(self):
         self.assertEqual(self.flags(["", self.OWN]), [None, None])
