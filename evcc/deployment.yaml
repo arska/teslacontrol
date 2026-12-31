@@ -18,7 +18,7 @@ spec:
     spec:
       containers:
         - name: evcc
-          image: dockerhub.vshn.net/evcc/evcc:0.321.1
+          image: dockerhub.vshn.net/evcc/evcc:0.322.0
           env:
             - name: HOME
               value: /home/evcc
